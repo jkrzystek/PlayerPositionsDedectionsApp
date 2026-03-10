@@ -1,0 +1,27 @@
+# Basketball Analytics — Python dependencies
+# Install with: pip install -r requirements.txt --break-system-packages
+# Or in conda env: conda activate bball && pip install -r requirements.txt
+
+# Web scraping
+playwright>=1.41.0          # Browser automation — install browser: playwright install msedge
+beautifulsoup4>=4.12.0      # HTML parsing
+lxml>=4.9.0                 # Fast HTML parser for BeautifulSoup
+
+# Video
+yt-dlp>=2024.1.0            # YouTube VOD search and streaming
+opencv-python>=4.9.0        # Video frame processing
+easyocr>=1.7.0              # OCR for clock reading in Module 04 (downloads ~80MB model on first run)
+                              # GPU strongly recommended: conda install pytorch torchvision pytorch-cuda=11.8 -c pytorch -c nvidia
+
+# Interface
+flask>=3.0.0                # Local dev web interface
+
+# Data
+numpy>=1.26.0               # Numerical operations
+# sqlite3 is built into Python — no install needed
+
+# ── Setup commands ───────────────────────────────────────────────────────────
+# conda create -n bball python=3.11
+# conda activate bball
+# pip install -r requirements.txt
+# playwright install msedge

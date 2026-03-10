@@ -1,0 +1,975 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Basketball Analytics</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:       #0c0c0c;
+      --bg1:      #111111;
+      --bg2:      #181818;
+      --bg3:      #222222;
+      --border:   #2a2a2a;
+      --border2:  #333333;
+      --text:     #e8e8e8;
+      --text2:    #999999;
+      --text3:    #555555;
+      --accent:   #ffffff;
+      --blue:     #7eb8d4;
+      --green:    #7ec49a;
+      --red:      #c47e7e;
+      --yellow:   #c4b97e;
+      --purple:   #a07ec4;
+    }
+
+    body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; font-size: 13px; }
+
+    /* ── Top bar ── */
+    .topbar { height: 44px; background: var(--bg1); border-bottom: 1px solid var(--border); display: flex; align-items: center; padding: 0 20px; gap: 16px; }
+    .topbar-logo { font-size: 14px; font-weight: 600; color: var(--accent); letter-spacing: 0.3px; display: flex; align-items: center; gap: 8px; }
+    .topbar-logo span { color: var(--text3); font-weight: 400; }
+    .topbar-team { font-size: 12px; color: var(--text2); margin-left: auto; }
+
+    /* ── Layout ── */
+    .layout { display: grid; grid-template-columns: 260px 1fr; height: calc(100vh - 44px); }
+
+    /* ── Sidebar ── */
+    .sidebar { background: var(--bg1); border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; }
+
+    .sb-section { padding: 14px 16px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+    .sb-label { font-size: 10px; font-weight: 600; color: var(--text3); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 10px; }
+
+    /* Search */
+    .search-wrap { position: relative; }
+    .search-input { width: 100%; background: var(--bg); border: 1px solid var(--border2); border-radius: 4px; padding: 7px 10px; font-size: 12px; color: var(--text); outline: none; transition: border-color 0.15s; }
+    .search-input:focus { border-color: var(--text3); }
+    .search-input::placeholder { color: var(--text3); }
+
+    .dropdown { position: absolute; top: calc(100% + 3px); left: 0; right: 0; background: var(--bg2); border: 1px solid var(--border2); border-radius: 4px; z-index: 200; max-height: 220px; overflow-y: auto; display: none; }
+    .dropdown.open { display: block; }
+    .dropdown-item { padding: 7px 10px; cursor: pointer; border-bottom: 1px solid var(--border); }
+    .dropdown-item:last-child { border-bottom: none; }
+    .dropdown-item:hover, .dropdown-item.hi { background: var(--bg3); }
+    .di-name { font-size: 12px; color: var(--text); }
+    .di-meta { font-size: 10px; color: var(--text3); margin-top: 1px; }
+
+    .selected-team { margin-top: 8px; padding: 7px 10px; background: var(--bg); border: 1px solid var(--border2); border-radius: 4px; display: none; align-items: center; gap: 8px; }
+    .selected-team .st-name { font-size: 12px; color: var(--text); flex: 1; }
+    .selected-team .st-clear { color: var(--text3); cursor: pointer; font-size: 14px; line-height: 1; }
+    .selected-team .st-clear:hover { color: var(--text); }
+
+    .adv-toggle { font-size: 10px; color: var(--text3); cursor: pointer; margin-top: 8px; display: inline-block; }
+    .adv-toggle:hover { color: var(--text2); }
+    .adv-body { display: none; margin-top: 10px; }
+    .adv-body.open { display: block; }
+    .field { margin-bottom: 8px; }
+    .field label { font-size: 10px; color: var(--text3); display: block; margin-bottom: 3px; }
+    .field input { width: 100%; background: var(--bg); border: 1px solid var(--border2); border-radius: 4px; padding: 5px 8px; font-size: 11px; color: var(--text); outline: none; }
+    .field input:focus { border-color: var(--text3); }
+    .field .hint { font-size: 10px; color: var(--text3); margin-top: 2px; }
+
+    /* Buttons */
+    .btn { display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px; border-radius: 3px; border: 1px solid var(--border2); background: var(--bg2); color: var(--text2); font-size: 11px; cursor: pointer; transition: all 0.12s; white-space: nowrap; }
+    .btn:hover { background: var(--bg3); color: var(--text); border-color: var(--text3); }
+    .btn.primary { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 600; }
+    .btn.primary:hover { background: #ccc; }
+    .btn:disabled { opacity: 0.3; cursor: not-allowed; pointer-events: none; }
+    .btn-row { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+
+    .status { font-size: 10px; color: var(--text3); min-height: 14px; margin-top: 6px; }
+    .status.running { color: var(--yellow); }
+    .status.done { color: var(--green); }
+    .status.error { color: var(--red); }
+
+    /* Game list */
+    .list-toolbar { padding: 8px 12px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+    .list-toolbar input[type=checkbox] { accent-color: var(--text); }
+    .list-toolbar .lbl { font-size: 11px; color: var(--text3); flex: 1; }
+
+    .game-list-wrap { flex: 1; overflow-y: auto; }
+    .list-section { border-bottom: 1px solid var(--border); }
+    .list-section-header { padding: 6px 12px; background: var(--bg); display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 1; }
+    .list-section-title { font-size: 10px; font-weight: 700; color: var(--text3); text-transform: uppercase; letter-spacing: .6px; }
+    .list-section-count { font-size: 10px; color: var(--text3); background: var(--bg3); border-radius: 8px; padding: 0 5px; }
+    #section-fetched .game-list { }
+    #section-available .game-list { }
+    .game-list { list-style: none; }
+    .game-item { padding: 9px 12px; cursor: pointer; border-bottom: 1px solid var(--border); display: flex; align-items: flex-start; gap: 8px; transition: background 0.1s; }
+    .game-item:hover { background: var(--bg2); }
+    .game-item.active { background: var(--bg3); border-left: 2px solid var(--text2); padding-left: 10px; }
+    .gi-body { flex: 1; min-width: 0; }
+    .gi-date { font-size: 10px; color: var(--text3); }
+    .gi-match { font-size: 12px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .gi-score { font-size: 11px; color: var(--text2); margin-top: 1px; }
+    .gi-tags { display: flex; gap: 3px; margin-top: 4px; flex-wrap: wrap; }
+    .tag { font-size: 9px; padding: 1px 5px; border-radius: 2px; font-weight: 500; border: 1px solid; }
+    .tag-pz { border-color: var(--blue); color: var(--blue); }
+    .tag-yt { border-color: var(--green); color: var(--green); }
+    .tag-yt-no { border-color: var(--text3); color: var(--text3); }
+    .tag-sched { border-color: var(--text3); color: var(--text3); }
+
+    /* ── Main panel ── */
+    .main { display: flex; flex-direction: column; overflow: hidden; }
+
+    .empty-main { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; color: var(--text3); gap: 8px; }
+    .empty-main svg { opacity: 0.2; }
+    .empty-main p { font-size: 12px; }
+
+    /* Game header bar */
+    .game-header { padding: 14px 24px; border-bottom: 1px solid var(--border); background: var(--bg1); flex-shrink: 0; display: flex; align-items: center; gap: 16px; }
+    .gh-score { display: flex; align-items: center; gap: 12px; }
+    .gh-team { text-align: center; }
+    .gh-tname { font-size: 11px; color: var(--text2); white-space: nowrap; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+    .gh-pts { font-size: 32px; font-weight: 700; color: var(--accent); line-height: 1; }
+    .gh-qs { display: flex; gap: 4px; margin-top: 3px; }
+    .gh-q { font-size: 10px; color: var(--text3); background: var(--bg3); padding: 1px 5px; border-radius: 2px; }
+    .gh-sep { font-size: 20px; color: var(--border2); }
+    .gh-meta { margin-left: auto; font-size: 11px; color: var(--text3); text-align: right; line-height: 1.8; }
+    .gh-actions { display: flex; gap: 6px; }
+
+    /* Tabs */
+    .tabs { border-bottom: 1px solid var(--border); background: var(--bg1); flex-shrink: 0; display: flex; padding: 0 24px; gap: 2px; }
+    .tab { padding: 9px 14px; font-size: 12px; color: var(--text3); cursor: pointer; border-bottom: 2px solid transparent; transition: color 0.15s; white-space: nowrap; }
+    .tab:hover { color: var(--text2); }
+    .tab.active { color: var(--text); border-bottom-color: var(--text2); }
+
+    /* Tab content */
+    .tab-content { flex: 1; overflow-y: auto; padding: 24px; }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    /* Overview tab */
+    .stat-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 24px; }
+    .stat-box { background: var(--bg2); border: 1px solid var(--border); border-radius: 4px; padding: 14px; }
+    .stat-box .val { font-size: 28px; font-weight: 600; color: var(--accent); line-height: 1; }
+    .stat-box .lbl { font-size: 10px; color: var(--text3); margin-top: 4px; text-transform: uppercase; letter-spacing: 0.5px; }
+
+    .not-fetched { background: var(--bg2); border: 1px solid var(--border); border-radius: 4px; padding: 40px; text-align: center; }
+    .not-fetched p { color: var(--text3); font-size: 13px; margin-bottom: 16px; }
+
+    /* Roster tab */
+    .roster-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .roster-block { background: var(--bg2); border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+    .roster-block-head { padding: 9px 14px; font-size: 11px; font-weight: 600; color: var(--text2); background: var(--bg3); border-bottom: 1px solid var(--border); }
+    .roster-table { width: 100%; border-collapse: collapse; }
+    .roster-table td { padding: 6px 14px; font-size: 12px; border-bottom: 1px solid var(--border); color: var(--text); }
+    .roster-table tr:last-child td { border-bottom: none; }
+    .roster-table tr:hover td { background: var(--bg3); }
+    .jersey-num { font-weight: 600; color: var(--text2); width: 36px; }
+
+    /* PBP tab */
+    .pbp-bar { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; align-items: center; }
+    .pbp-bar .sep { color: var(--border2); }
+    .pbp-table-wrap { background: var(--bg2); border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+    .pbp-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+    .pbp-table th { position: sticky; top: 0; background: var(--bg3); padding: 8px 12px; text-align: left; font-size: 10px; font-weight: 600; color: var(--text3); text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 1px solid var(--border); }
+    .pbp-table td { padding: 5px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    .pbp-table tr:hover td { background: var(--bg3); }
+    .pbp-table tr:last-child td { border-bottom: none; }
+    .pbp-clock { font-family: 'SF Mono', 'Consolas', monospace; color: var(--text3); white-space: nowrap; font-size: 10px; }
+    .pbp-home { color: var(--blue); }
+    .pbp-away { color: var(--yellow); text-align: right; }
+    .pbp-score { text-align: center; font-weight: 600; color: var(--text3); white-space: nowrap; font-size: 11px; }
+    .pbp-score.new { color: var(--green); }
+    .etag { font-size: 9px; padding: 1px 4px; border-radius: 2px; margin-left: 4px; border: 1px solid; display: inline-block; vertical-align: middle; }
+    .et-shot_made   { border-color: var(--green); color: var(--green); }
+    .et-shot_missed { border-color: var(--red); color: var(--red); }
+    .et-ft_made     { border-color: var(--blue); color: var(--blue); }
+    .et-ft_missed   { border-color: var(--text3); color: var(--text3); }
+    .et-sub_in      { border-color: var(--yellow); color: var(--yellow); }
+    .et-sub_out     { border-color: var(--text3); color: var(--text3); }
+    .et-timeout     { border-color: var(--purple); color: var(--purple); }
+
+    /* Video tab */
+    .video-block { background: var(--bg2); border: 1px solid var(--border); border-radius: 4px; padding: 20px; display: flex; gap: 20px; align-items: flex-start; margin-bottom: 20px; }
+    .video-thumb { width: 240px; flex-shrink: 0; border-radius: 3px; border: 1px solid var(--border); }
+    .video-info h3 { font-size: 14px; color: var(--text); margin-bottom: 8px; line-height: 1.4; }
+    .video-info a { color: var(--text2); font-size: 12px; text-decoration: none; border-bottom: 1px solid var(--border2); }
+    .video-info a:hover { color: var(--text); border-color: var(--text2); }
+    .video-meta { margin-top: 12px; font-size: 11px; color: var(--text3); line-height: 2; }
+    .video-meta strong { color: var(--text2); }
+    .no-video { background: var(--bg2); border: 1px solid var(--border); border-radius: 4px; padding: 24px; color: var(--text3); font-size: 12px; }
+
+    /* Anchors tab */
+    .anchor-table { width: 100%; border-collapse: collapse; font-size: 11px; font-family: 'SF Mono', 'Consolas', monospace; }
+    .anchor-table th { background: var(--bg3); padding: 7px 12px; text-align: left; font-size: 10px; font-weight: 600; color: var(--text3); text-transform: uppercase; border-bottom: 1px solid var(--border); }
+    .anchor-table td { padding: 5px 12px; border-bottom: 1px solid var(--border); color: var(--text2); }
+    .anchor-table tr:hover td { background: var(--bg2); }
+    .anchor-table .synced { color: var(--green); }
+    .anchor-table .score { font-weight: 600; color: var(--text); }
+
+    /* Box score stats */
+    .stats-table-wrap { background: var(--bg2); border: 1px solid var(--border); border-radius: 4px; overflow-x: auto; margin-bottom: 20px; }
+    .stats-table { width: 100%; border-collapse: collapse; font-size: 11px; white-space: nowrap; }
+    .stats-table thead th { position: sticky; top: 0; background: var(--bg3); padding: 6px 10px; text-align: right; font-size: 10px; font-weight: 600; color: var(--text3); text-transform: uppercase; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); }
+    .stats-table thead th:first-child, .stats-table thead th:nth-child(2) { text-align: left; }
+    .stats-table thead th.sep { background: var(--bg); border-right: 2px solid var(--border2); }
+    .stats-table td { padding: 5px 10px; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); text-align: right; color: var(--text2); }
+    .stats-table td:first-child { text-align: center; color: var(--text2); font-weight: 600; width: 32px; }
+    .stats-table td:nth-child(2) { text-align: left; color: var(--text); min-width: 140px; }
+    .stats-table tr:hover td { background: var(--bg3); }
+    .stats-table tr.total-row td { background: var(--bg3); font-weight: 600; color: var(--text); border-top: 2px solid var(--border2); }
+    .stats-table .pts { color: var(--accent); font-weight: 700; }
+    .stats-table .good { color: var(--green); }
+    .stats-table td.sep { border-right: 2px solid var(--border2); }
+
+    /* Misc */
+    .spinner { display: inline-block; width: 12px; height: 12px; border: 1px solid var(--border2); border-top-color: var(--text2); border-radius: 50%; animation: spin 0.7s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .empty-msg { padding: 32px; text-align: center; color: var(--text3); font-size: 12px; }
+    .section-title { font-size: 10px; font-weight: 600; color: var(--text3); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+  </style>
+</head>
+<body>
+
+<!-- ── Top bar ── -->
+<div class="topbar">
+  <div class="topbar-logo">Basketball Analytics <span>/ dev</span></div>
+  <div class="topbar-team" id="topbar-team">—</div>
+</div>
+
+<div class="layout">
+
+  <!-- ── Sidebar ── -->
+  <div class="sidebar">
+
+    <!-- Team picker -->
+    <div class="sb-section">
+      <div class="sb-label">Team</div>
+      <div class="search-wrap">
+        <input class="search-input" id="team-search" type="text"
+          placeholder="Search team name…" autocomplete="off"
+          oninput="onSearchInput(this.value)"
+          onkeydown="onSearchKey(event)"
+          onfocus="showDropdown()">
+        <div class="dropdown" id="team-dropdown"></div>
+      </div>
+      <div class="selected-team" id="selected-team">
+        <span class="st-name" id="st-name">—</span>
+        <span class="st-clear" onclick="clearTeam()">×</span>
+      </div>
+
+      <div class="adv-toggle" id="adv-toggle" onclick="toggleAdv()">advanced / paste URL</div>
+      <div class="adv-body" id="adv-body">
+        <div class="field" style="margin-top:10px">
+          <label>PZKosz terminarz URL</label>
+          <input id="inp-url" type="text" placeholder="paste full URL here…">
+          <div class="hint">paste then click Parse</div>
+        </div>
+        <button class="btn" onclick="parseUrl()" style="margin-bottom:8px">Parse URL</button>
+        <div class="field">
+          <label>League ID</label>
+          <input id="inp-league" type="text" placeholder="4" style="width:60px">
+        </div>
+        <div class="field">
+          <label>Team ID</label>
+          <input id="inp-team-id" type="text" placeholder="11287" style="width:80px">
+        </div>
+        <div class="field">
+          <label>Team Slug</label>
+          <input id="inp-slug" type="text" placeholder="gms-polaris-kks-tarnowskie-gory">
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button class="btn primary" id="btn-fetch" onclick="fetchSchedule(false)" disabled>Fetch Schedule</button>
+        <button class="btn" id="btn-force" onclick="fetchSchedule(true)" disabled title="Force re-fetch">↻</button>
+      </div>
+      <div class="status" id="sched-status"></div>
+    </div>
+
+    <!-- Game lists: two sections stacked, each independently scrollable -->
+    <div style="flex:1;overflow-y:auto">
+    <div class="list-section" id="section-fetched" style="display:none">
+      <div class="list-section-header">
+        <span class="list-section-title">Fetched</span>
+        <span class="list-section-count" id="count-fetched">0</span>
+      </div>
+      <ul class="game-list" id="game-list-fetched"></ul>
+    </div>
+
+    <div class="list-section" id="section-available">
+      <div class="list-section-header">
+        <span class="list-section-title">Schedule</span>
+        <span class="list-section-count" id="count-available">0</span>
+        <div style="margin-left:auto;display:flex;align-items:center;gap:6px">
+          <input type="checkbox" id="chk-all" onchange="toggleAll(this)" style="accent-color:var(--text)">
+          <button class="btn" id="btn-fetch-sel" disabled onclick="fetchSelected()" style="font-size:10px;padding:3px 7px">fetch</button>
+        </div>
+      </div>
+      <ul class="game-list" id="game-list-available">
+        <li class="empty-msg">Search for a team above</li>
+      </ul>
+    </div>
+    </div><!-- /scroll wrapper -->
+
+  </div>
+
+  <!-- ── Main ── -->
+  <div class="main" id="main">
+
+    <div class="empty-main">
+      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1">
+        <circle cx="12" cy="12" r="10"/><path d="M4.93 4.93l14.14 14.14M12 2v20M2 12h20"/>
+      </svg>
+      <p>Select a team, fetch schedule, then click a game</p>
+    </div>
+
+  </div>
+</div>
+
+<script>
+// ─── Teams ───────────────────────────────────────────────────────────────────
+const TEAMS = [
+  { name: 'GMS Polaris KKS Tarnowskie Góry', id: '11287', slug: 'gms-polaris-kks-tarnowskie-gory',   league: '4' },
+  { name: 'MKS II Dąbrowa Górnicza',          id: '4118',  slug: 'mks-ii-dabrowa-gornicza',           league: '4' },
+  { name: 'TAURON GTK II Gliwice',             id: '12780', slug: 'tauron-gtk-ii-gliwice',             league: '4' },
+  { name: 'MKKS Rybnik',                       id: '64',    slug: 'mkks-rybnik',                       league: '4' },
+  { name: 'KKS Zagłębie Sosnowiec',            id: '12785', slug: 'kks-zaglebie-sosnowiec-',           league: '4' },
+  { name: 'BS Polonia Bytom',                  id: '10413', slug: 'bs-polonia-bytom',                  league: '4' },
+  { name: 'AZS AWF Miners Katowice',           id: '12783', slug: 'azs-awf-miners-katowice',           league: '4' },
+  { name: 'ZKS Stal Stalowa Wola',             id: '12991', slug: 'zks-stal-stalowa-wola',             league: '4' },
+  { name: 'TS Wisła Kraków',                   id: '8613',  slug: 'ts-wisla-krakow',                   league: '4' },
+  { name: 'KS Cracovia 1906',                  id: '8623',  slug: 'ks-cracovia-1906-',                 league: '4' },
+  { name: 'AZS Jarosław',                      id: '12777', slug: 'azs-jaroslaw',                      league: '4' },
+  { name: 'UJK Kielce',                        id: '10452', slug: 'ujk-kielce',                        league: '4' },
+  { name: 'AZS AGH Kraków',                    id: '7604',  slug: 'azs-agh-krakow',                    league: '4' },
+  { name: 'pempaVita Resovia Rzeszów',         id: '12782', slug: 'pempavita-resovia--rzeszow',        league: '4' },
+  { name: 'Basket Hills Bielsko-Biała',        id: '4119',  slug: 'basket-hills-bielsko-biala',        league: '4' },
+  { name: 'Niedźwiadki Przemyśl',              id: '10408', slug: 'niedzwiadki-przemysl',              league: '4' },
+];
+
+// ─── State ───────────────────────────────────────────────────────────────────
+let curTeam = null;
+let schedule = { games: [] };
+let curGameId = null;
+let selected = new Set();
+let polls = {};
+let filtered = [...TEAMS];
+let hiIdx = -1;
+let curTab = 'overview';
+let curGameData = null;
+
+// ─── State persistence (sessionStorage) ──────────────────────────────────────
+function saveState() {
+  try {
+    sessionStorage.setItem('bball_team_id',  curTeam?.id  || '');
+    sessionStorage.setItem('bball_game_id',  curGameId    || '');
+    sessionStorage.setItem('bball_tab',      curTab       || 'overview');
+  } catch(e) {}
+}
+function loadSavedState() {
+  try {
+    return {
+      teamId: sessionStorage.getItem('bball_team_id') || '',
+      gameId: sessionStorage.getItem('bball_game_id') || '',
+      tab:    sessionStorage.getItem('bball_tab')     || 'overview',
+    };
+  } catch(e) { return {}; }
+}
+
+// ─── Boot ────────────────────────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', async () => {
+  document.addEventListener('click', e => {
+    if (!document.getElementById('team-search').closest('.search-wrap').contains(e.target))
+      closeDD();
+  });
+
+  // Restore last state
+  const saved = loadSavedState();
+  const initTeam = TEAMS.find(t => t.id === saved.teamId) || TEAMS[0];
+  pickTeam(initTeam);
+  await loadSchedule(initTeam.id);
+
+  // Restore open game
+  if (saved.gameId) {
+    curTab = saved.tab || 'overview';
+    await openGame(saved.gameId);
+  }
+});
+
+// ─── Team search ─────────────────────────────────────────────────────────────
+function onSearchInput(v) {
+  const q = v.trim().toLowerCase();
+  filtered = q ? TEAMS.filter(t => t.name.toLowerCase().includes(q)) : [...TEAMS];
+  hiIdx = -1;
+  renderDD();
+  document.getElementById('team-dropdown').classList.add('open');
+}
+function showDropdown() { filtered = [...TEAMS]; hiIdx = -1; renderDD(); document.getElementById('team-dropdown').classList.add('open'); }
+function closeDD() { document.getElementById('team-dropdown').classList.remove('open'); }
+function renderDD() {
+  const dd = document.getElementById('team-dropdown');
+  dd.innerHTML = filtered.length
+    ? filtered.map((t,i) => `<div class="dropdown-item ${i===hiIdx?'hi':''}" onclick="pickTeam(TEAMS.find(x=>x.id==='${t.id}'))"><div class="di-name">${t.name}</div><div class="di-meta">ID ${t.id} · 2LM</div></div>`).join('')
+    : '<div class="dropdown-item"><div class="di-name" style="color:var(--text3)">No matches</div></div>';
+}
+function onSearchKey(e) {
+  const dd = document.getElementById('team-dropdown');
+  if (!dd.classList.contains('open')) return;
+  if (e.key === 'ArrowDown') { hiIdx = Math.min(hiIdx+1, filtered.length-1); renderDD(); }
+  else if (e.key === 'ArrowUp') { hiIdx = Math.max(hiIdx-1, 0); renderDD(); }
+  else if (e.key === 'Enter' && hiIdx >= 0) { pickTeam(filtered[hiIdx]); }
+  else if (e.key === 'Escape') closeDD();
+}
+
+function pickTeam(t) {
+  curTeam = t;
+  saveState();
+  closeDD();
+  document.getElementById('team-search').value = '';
+  document.getElementById('team-search').placeholder = t.name;
+  const sel = document.getElementById('selected-team');
+  sel.style.display = 'flex';
+  document.getElementById('st-name').textContent = t.name;
+  document.getElementById('topbar-team').textContent = t.name;
+  document.getElementById('inp-team-id').value = t.id;
+  document.getElementById('inp-league').value = t.league;
+  document.getElementById('inp-slug').value = t.slug;
+  document.getElementById('inp-url').value = `https://rozgrywki.pzkosz.pl/liga/${t.league}/druzyny/d/${t.id}/${t.slug}/terminarz.html`;
+  document.getElementById('btn-fetch').disabled = false;
+  document.getElementById('btn-force').disabled = false;
+  loadSchedule(t.id);
+}
+
+function clearTeam() {
+  curTeam = null;
+  document.getElementById('selected-team').style.display = 'none';
+  document.getElementById('team-search').placeholder = 'Search team name…';
+  document.getElementById('topbar-team').textContent = '—';
+  document.getElementById('btn-fetch').disabled = true;
+  document.getElementById('btn-force').disabled = true;
+  schedule = { games: [] };
+  renderList();
+  setStatus('sched-status', '', '');
+}
+
+function toggleAdv() {
+  const b = document.getElementById('adv-body');
+  const t = document.getElementById('adv-toggle');
+  const open = b.classList.toggle('open');
+  t.textContent = open ? 'hide advanced' : 'advanced / paste URL';
+}
+
+function parseUrl() {
+  const url = document.getElementById('inp-url').value.trim();
+  const m = url.match(/\/liga\/(\d+)\/druzyny\/d\/(\d+)\/([^\/]+)\/terminarz/);
+  if (m) {
+    document.getElementById('inp-league').value = m[1];
+    document.getElementById('inp-team-id').value = m[2];
+    document.getElementById('inp-slug').value = m[3];
+    curTeam = { name: `Team ${m[2]}`, id: m[2], slug: m[3], league: m[1] };
+    document.getElementById('btn-fetch').disabled = false;
+    document.getElementById('btn-force').disabled = false;
+    document.getElementById('selected-team').style.display = 'flex';
+    document.getElementById('st-name').textContent = `Team ${m[2]} (custom)`;
+    document.getElementById('topbar-team').textContent = `Team ${m[2]}`;
+    setStatus('sched-status', 'done', `Parsed — league ${m[1]}, team ${m[2]}`);
+  } else {
+    setStatus('sched-status', 'error', 'Could not parse URL');
+  }
+}
+
+// ─── Schedule ─────────────────────────────────────────────────────────────────
+async function loadSchedule(teamId) {
+  if (!teamId) return;
+  try {
+    const r = await fetch(`/api/schedule/${teamId}`);
+    schedule = await r.json();
+    renderList();
+    const n = schedule.games?.length || 0;
+    setStatus('sched-status', n > 0 ? 'done' : '', n > 0 ? `${n} games in cache` : 'not cached — click Fetch Schedule');
+  } catch(e) { setStatus('sched-status', 'error', e.message); }
+}
+
+async function fetchSchedule(force) {
+  if (!curTeam) { setStatus('sched-status', 'error', 'select a team first'); return; }
+  setStatus('sched-status', 'running', force ? 'force re-fetching…' : 'fetching from PZKosz…');
+  document.getElementById('btn-fetch').disabled = true;
+  document.getElementById('btn-force').disabled = true;
+  try {
+    const r = await fetch('/api/fetch_schedule', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ team_id: curTeam.id, league_id: curTeam.league, team_slug: curTeam.slug, force })
+    });
+    const d = await r.json();
+    if (d.status === 'error') { setStatus('sched-status', 'error', d.message); return; }
+    poll(`schedule_${curTeam.id}`, 'sched-status', () => {
+      document.getElementById('btn-fetch').disabled = false;
+      document.getElementById('btn-force').disabled = false;
+      loadSchedule(curTeam.id);
+    });
+  } catch(e) {
+    setStatus('sched-status', 'error', e.message);
+    document.getElementById('btn-fetch').disabled = false;
+    document.getElementById('btn-force').disabled = false;
+  }
+}
+
+// ─── Manual video override ────────────────────────────────────────────────────
+async function setManualVideo(gameId) {
+  const input = document.getElementById('manual-vid-input');
+  if (!input) return;
+  let raw = input.value.trim();
+  if (!raw) return;
+  // Extract video ID from full URL if pasted
+  const m = raw.match(/(?:v=|youtu\.be\/|\/shorts\/)([A-Za-z0-9_-]{11})/);
+  const videoId = m ? m[1] : (raw.length === 11 ? raw : null);
+  if (!videoId) {
+    const el = document.getElementById('manual-vid-status');
+    if (el) { el.style.color='var(--red)'; el.textContent='Invalid video ID or URL'; }
+    return;
+  }
+  const resp = await fetch(`/api/game/${gameId}/set_video`, {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({video_id: videoId})
+  });
+  const body = await resp.json();
+  const el   = document.getElementById('manual-vid-status');
+  if (resp.ok) {
+    if (el) { el.style.color='var(--green)'; el.textContent=`Set to ${videoId}`; }
+    input.value = '';
+    setTimeout(() => openGame(gameId), 800);
+  } else {
+    if (el) { el.style.color='var(--red)'; el.textContent = body.error || 'Error'; }
+  }
+}
+
+// ─── Game list (two sections: fetched / available) ───────────────────────────
+function makeGameItem(g, showCheck) {
+  const fin   = g.status === 'finished';
+  const score = fin ? `${g.score_home ?? '?'} – ${g.score_away ?? '?'}` : 'Scheduled';
+  const chk   = showCheck
+    ? `<input type="checkbox" class="gchk" data-id="${g.game_id}"
+         ${selected.has(g.game_id)?'checked':''} ${fin?'':'disabled'}
+         style="width:12px;height:12px;accent-color:var(--text);flex-shrink:0;margin-top:2px"
+         onclick="event.stopPropagation()">`
+    : '';
+  const syncTag = g.synced
+    ? `<span class="tag" style="color:#64b5f6;border-color:#1e88e5">sync</span>`
+    : '';
+  return `<li class="game-item ${curGameId===g.game_id?'active':''}" data-id="${g.game_id}">
+    ${chk}
+    <div class="gi-body">
+      <div class="gi-date">${g.datetime||g.date||'—'}</div>
+      <div class="gi-match">${g.home_team||'?'} vs ${g.away_team||'?'}</div>
+      <div class="gi-score">${score}</div>
+      <div class="gi-tags">
+        ${g.pzkosz_fetched?'<span class="tag tag-pz">pzkosz</span>':''}
+        ${g.youtube_id?'<span class="tag tag-yt">youtube</span>':(g.pzkosz_fetched?'<span class="tag tag-yt-no">no yt</span>':'')}
+        ${syncTag}
+        ${!fin?'<span class="tag tag-sched">scheduled</span>':''}
+      </div>
+    </div>
+  </li>`;
+}
+
+function renderList() {
+  const games = schedule.games || [];
+  if (!games.length) {
+    document.getElementById('game-list-available').innerHTML = '<li class="empty-msg">No games — fetch schedule</li>';
+    document.getElementById('section-fetched').style.display = 'none';
+    return;
+  }
+
+  const fetched   = games.filter(g => g.pzkosz_fetched);
+  const available = games.filter(g => !g.pzkosz_fetched);
+
+  // Fetched section
+  const secFetched = document.getElementById('section-fetched');
+  const ulFetched  = document.getElementById('game-list-fetched');
+  if (fetched.length) {
+    secFetched.style.display = '';
+    ulFetched.innerHTML = fetched.map(g => makeGameItem(g, false)).join('');
+    document.getElementById('count-fetched').textContent = fetched.length;
+  } else {
+    secFetched.style.display = 'none';
+  }
+
+  // Available section
+  const ulAvail = document.getElementById('game-list-available');
+  if (available.length) {
+    ulAvail.innerHTML = available.map(g => makeGameItem(g, true)).join('');
+  } else {
+    ulAvail.innerHTML = '<li class="empty-msg" style="font-size:11px;color:var(--text3);padding:8px 12px">All finished games fetched</li>';
+  }
+  document.getElementById('count-available').textContent = available.length;
+
+  // Wire up event listeners for both lists
+  document.querySelectorAll('.game-item').forEach(li => {
+    li.addEventListener('click', e => { if (e.target.type==='checkbox') return; openGame(li.dataset.id); });
+  });
+  document.querySelectorAll('.gchk').forEach(cb => {
+    cb.addEventListener('change', e => {
+      e.target.checked ? selected.add(e.target.dataset.id) : selected.delete(e.target.dataset.id);
+      updateSelUI();
+    });
+  });
+}
+
+function toggleAll(el) {
+  (schedule.games||[]).filter(g=>g.status==='finished'&&!g.pzkosz_fetched)
+    .forEach(g => el.checked ? selected.add(g.game_id) : selected.delete(g.game_id));
+  renderList(); updateSelUI();
+}
+function updateSelUI() {
+  document.getElementById('btn-fetch-sel').disabled = selected.size === 0;
+}
+
+// ─── Open game ────────────────────────────────────────────────────────────────
+async function openGame(gameId) {
+  curGameId = gameId;
+  saveState();
+  renderList();
+  const main = document.getElementById('main');
+  main.innerHTML = `<div class="empty-main"><div class="spinner"></div><p>loading…</p></div>`;
+  try {
+    const r = await fetch(`/api/game/${gameId}`);
+    if (!r.ok) {
+      const g = (schedule.games||[]).find(x=>x.game_id===gameId)||{game_id:gameId};
+      renderNotFetched(g);
+    } else {
+      renderGame(await r.json());
+    }
+  } catch(e) {
+    main.innerHTML = `<div class="empty-main"><p style="color:var(--red)">${e.message}</p></div>`;
+  }
+}
+
+function renderNotFetched(g) {
+  document.getElementById('main').innerHTML = `
+    <div class="game-header">
+      <div class="gh-score">
+        <div class="gh-team"><div class="gh-tname">${g.home_team||'?'}</div><div class="gh-pts">—</div></div>
+        <div class="gh-sep">vs</div>
+        <div class="gh-team"><div class="gh-tname">${g.away_team||'?'}</div><div class="gh-pts">—</div></div>
+      </div>
+      <div class="gh-meta">${g.datetime||''}<br>ID: ${g.game_id}</div>
+    </div>
+    <div class="tab-content">
+      <div class="not-fetched">
+        <p>No data fetched yet</p>
+        <button class="btn primary" onclick="fetchGame('${g.game_id}')">Fetch PZKosz + YouTube</button>
+        <div class="status" id="gs-${g.game_id}" style="margin-top:10px;text-align:center"></div>
+      </div>
+    </div>`;
+}
+
+function renderGame(d) {
+  curGameData = d;
+  const qtH = (d.quarter_scores_home||[]).map((s,i)=>`<span class="gh-q">Q${i+1} ${s}</span>`).join('');
+  const qtA = (d.quarter_scores_away||[]).map((s,i)=>`<span class="gh-q">Q${i+1} ${s}</span>`).join('');
+  const yt = d.youtube || {};
+
+  document.getElementById('main').innerHTML = `
+    <!-- Header -->
+    <div class="game-header">
+      <div class="gh-score">
+        <div class="gh-team">
+          <div class="gh-tname">${d.home_team}</div>
+          <div class="gh-pts">${d.score_home??'—'}</div>
+          <div class="gh-qs">${qtH}</div>
+        </div>
+        <div class="gh-sep">–</div>
+        <div class="gh-team">
+          <div class="gh-tname">${d.away_team}</div>
+          <div class="gh-pts">${d.score_away??'—'}</div>
+          <div class="gh-qs">${qtA}</div>
+        </div>
+      </div>
+      <div class="gh-meta">${d.date||''}<br>ID: ${d.game_id}</div>
+      <div class="gh-actions">
+        <button class="btn" onclick="fetchGame('${d.game_id}')">↻ re-fetch</button>
+        ${yt.video_id ? `<a href="/sync/${d.game_id}" class="btn" style="text-decoration:none" target="_blank">▶ Sync Viewer</a>` : ''}
+      </div>
+    </div>
+
+    <!-- Tabs -->
+    <div class="tabs">
+      <div class="tab active" data-tab="overview" onclick="switchTab('overview',this)">Overview</div>
+      <div class="tab" data-tab="rosters" onclick="switchTab('rosters',this)">Rosters</div>
+      <div class="tab" data-tab="stats" onclick="switchTab('stats',this)">Box Score</div>
+      <div class="tab" data-tab="pbp" onclick="switchTab('pbp',this)">Play-by-play</div>
+      <div class="tab" data-tab="video" onclick="switchTab('video',this)">Video</div>
+      <div class="tab" data-tab="anchors" onclick="switchTab('anchors',this)">Sync Anchors</div>
+    </div>
+
+    <!-- Content -->
+    <div class="tab-content">
+
+      <!-- Overview -->
+      <div class="tab-pane active" id="tab-overview">
+        <div class="stat-row">
+          <div class="stat-box"><div class="val">${d.pbp_event_count}</div><div class="lbl">PBP Events</div></div>
+          <div class="stat-box"><div class="val">${d.sync_anchor_count}</div><div class="lbl">Sync Anchors</div></div>
+          <div class="stat-box"><div class="val">${d.substitution_count}</div><div class="lbl">Substitutions</div></div>
+          <div class="stat-box"><div class="val">${d.timeout_count}</div><div class="lbl">Timeouts</div></div>
+        </div>
+        <div class="section-title">Data status</div>
+        <div style="font-size:12px;color:var(--text2);line-height:2.2">
+          PZKosz data: <span style="color:var(--green)">fetched</span><br>
+          Roster home: <span style="color:var(--text)">${(d.roster_home||[]).length} players</span><br>
+          Roster away: <span style="color:var(--text)">${(d.roster_away||[]).length} players</span><br>
+          YouTube: ${yt.video_id ? `<span style="color:var(--green)">found — ${yt.video_id}</span>` : '<span style="color:var(--text3)">not found</span>'}
+        </div>
+        <div class="status" id="gs-${d.game_id}" style="margin-top:12px"></div>
+      </div>
+
+      <!-- Rosters -->
+      <div class="tab-pane" id="tab-rosters">
+        <div class="roster-cols">
+          <div class="roster-block">
+            <div class="roster-block-head">${d.home_team}</div>
+            <table class="roster-table"><tbody>
+              ${(d.roster_home||[]).map(p=>`<tr><td class="jersey-num">#${p.jersey}</td><td>${p.name}</td></tr>`).join('')
+                || '<tr><td colspan="2" class="empty-msg">No data</td></tr>'}
+            </tbody></table>
+          </div>
+          <div class="roster-block">
+            <div class="roster-block-head">${d.away_team}</div>
+            <table class="roster-table"><tbody>
+              ${(d.roster_away||[]).map(p=>`<tr><td class="jersey-num">#${p.jersey}</td><td>${p.name}</td></tr>`).join('')
+                || '<tr><td colspan="2" class="empty-msg">No data</td></tr>'}
+            </tbody></table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Box Score -->
+      <div class="tab-pane" id="tab-stats">
+        <div id="stats-area"><div class="empty-msg">loading…</div></div>
+      </div>
+
+      <!-- Play-by-play -->
+      <div class="tab-pane" id="tab-pbp">
+        <div class="pbp-bar">
+          ${[0,1,2,3,4].map(q=>`<button class="btn ${q===0?'primary':''}" id="pbp-btn-${q}" onclick="loadPBP('${d.game_id}',${q})">${q===0?'All':'Q'+q}</button>`).join('')}
+          <span class="sep" id="pbp-count"></span>
+        </div>
+        <div id="pbp-area"><div class="empty-msg">click a quarter button to load</div></div>
+      </div>
+
+      <!-- Video -->
+      <div class="tab-pane" id="tab-video">
+        ${yt.video_id ? `
+          <div class="video-block">
+            <img class="video-thumb" src="https://img.youtube.com/vi/${yt.video_id}/mqdefault.jpg">
+            <div class="video-info">
+              <h3>${yt.title||'Untitled'}</h3>
+              <a href="${yt.video_url}" target="_blank">▶ open on YouTube ↗</a>
+              <div class="video-meta">
+                <strong>Video ID:</strong> ${yt.video_id}<br>
+                <strong>Duration:</strong> ${yt.duration_s ? Math.round(yt.duration_s/60)+' min' : 'unknown'}<br>
+                <strong>Published:</strong> ${yt.published_at||'—'}<br>
+                <strong>Date diff:</strong> ${yt.date_diff_days != null ? yt.date_diff_days+'d' : '—'}
+              </div>
+              <div style="margin-top:12px;display:flex;gap:8px">
+                <input id="manual-vid-input" type="text" placeholder="Override video ID or URL…"
+                  style="flex:1;background:var(--bg3);border:1px solid var(--border2);color:var(--text);
+                         padding:5px 9px;border-radius:3px;font-size:11px;outline:none">
+                <button class="btn" onclick="setManualVideo('${d.game_id}')">Override</button>
+              </div>
+              <div class="status" id="manual-vid-status" style="margin-top:4px;font-size:10px"></div>
+            </div>
+          </div>` : `
+          <div class="no-video">${yt.video_id===null ? '⚠ Search was run but no matching video found.' : 'Video not searched yet. Fetch game data first.'}</div>
+          <div style="margin-top:14px;display:flex;gap:8px;align-items:center">
+            <input id="manual-vid-input" type="text" placeholder="Paste YouTube video ID or URL…"
+              style="flex:1;background:var(--bg3);border:1px solid var(--border2);color:var(--text);
+                     padding:6px 10px;border-radius:3px;font-size:12px;outline:none">
+            <button class="btn primary" onclick="setManualVideo('${d.game_id}')">Set</button>
+          </div>
+          <div class="status" id="manual-vid-status" style="margin-top:6px;font-size:11px"></div>`
+        }
+      </div>
+
+      <!-- Sync anchors -->
+      <div class="tab-pane" id="tab-anchors">
+        <div class="section-title">${d.sync_anchor_count} total anchors — showing first 10</div>
+        <div style="background:var(--bg2);border:1px solid var(--border);border-radius:4px;overflow:hidden">
+          <table class="anchor-table">
+            <thead><tr><th>Q</th><th>Clock</th><th>Elapsed</th><th>Score</th><th>Team</th><th>#</th><th>Video TS</th></tr></thead>
+            <tbody>
+              ${(d.sync_anchors_sample||[]).map(a=>`<tr>
+                <td>${a.quarter}</td>
+                <td>${a.game_clock}</td>
+                <td>${a.game_elapsed_s}s</td>
+                <td class="score">${a.score_string}</td>
+                <td>${a.team==='home'?'← '+d.home_team:d.away_team+' →'}</td>
+                <td>#${a.jersey||'?'}</td>
+                <td class="${a.video_ts_s?'synced':''}">${a.video_ts_s||'—'}</td>
+              </tr>`).join('') || '<tr><td colspan="7" class="empty-msg">none</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </div>`;
+}
+
+// ─── Tabs ─────────────────────────────────────────────────────────────────────
+function switchTab(name, el) {
+  curTab = name;
+  saveState();
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById(`tab-${name}`)?.classList.add('active');
+  if (name === 'stats' && curGameData) renderStats(curGameData);
+}
+
+function renderStats(d) {
+  const area = document.getElementById('stats-area');
+  if (!area) return;
+  const cols = [
+    { key: 'pts',       label: 'PTS',  sep: false },
+    { key: 'min',       label: 'MIN',  sep: false },
+    { key: 'fg2',       label: '2P',   sep: false },
+    { key: 'fg3',       label: '3P',   sep: false },
+    { key: 'fg',        label: 'FG',   sep: false },
+    { key: 'ft',        label: 'FT',   sep: true  },
+    { key: 'reb_off',   label: 'OR',   sep: false },
+    { key: 'reb_def',   label: 'DR',   sep: false },
+    { key: 'reb',       label: 'REB',  sep: true  },
+    { key: 'ast',       label: 'AST',  sep: false },
+    { key: 'stl',       label: 'STL',  sep: false },
+    { key: 'blk',       label: 'BLK',  sep: true  },
+    { key: 'to',        label: 'TO',   sep: false },
+    { key: 'pf',        label: 'PF',   sep: true  },
+    { key: 'eval',      label: 'EFF',  sep: false },
+    { key: 'plus_minus',label: '+/-',  sep: false },
+  ];
+
+  function buildTable(players, teamName) {
+    if (!players || !players.length) return `<div class="empty-msg">no data</div>`;
+    const thead = `<tr>
+      <th>#</th><th class="sep">${teamName}</th>
+      ${cols.map(c=>`<th class="${c.sep?'sep':''}">${c.label}</th>`).join('')}
+    </tr>`;
+    const rows = players.map(p => {
+      const cells = cols.map(c => {
+        const v = p[c.key];
+        const disp = v === null || v === undefined ? '—' : v;
+        const cls = c.key === 'pts' ? 'pts' : (c.key === 'eval' && v > 15 ? 'good' : '');
+        return `<td class="${c.sep?'sep ':''} ${cls}">${disp}</td>`;
+      }).join('');
+      return `<tr><td>${p.jersey}</td><td class="sep">${p.name}</td>${cells}</tr>`;
+    }).join('');
+    return `<div class="stats-table-wrap">
+      <table class="stats-table">
+        <thead>${thead}</thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`;
+  }
+
+  area.innerHTML =
+    `<div class="section-title">${d.home_team}</div>${buildTable(d.stats_home, d.home_team)}` +
+    `<div class="section-title" style="margin-top:20px">${d.away_team}</div>${buildTable(d.stats_away, d.away_team)}`;
+}
+
+// ─── PBP ─────────────────────────────────────────────────────────────────────
+async function loadPBP(gameId, q) {
+  // Update button styles
+  [0,1,2,3,4].forEach(i => {
+    const b = document.getElementById(`pbp-btn-${i}`);
+    if (b) { b.classList.remove('primary'); if (i===q) b.classList.add('primary'); }
+  });
+  const area = document.getElementById('pbp-area');
+  area.innerHTML = '<div class="empty-msg"><div class="spinner"></div></div>';
+  const r = await fetch(`/api/game/${gameId}/pbp${q?'?quarter='+q:''}`);
+  const data = await r.json();
+  const evts = data.events || [];
+  const cnt = document.getElementById('pbp-count');
+  if (cnt) cnt.textContent = `${evts.length} events`;
+  if (!evts.length) { area.innerHTML = '<div class="empty-msg">no events</div>'; return; }
+  let lastScore = null;
+  const rows = evts.map(e => {
+    const isH = e.team === 'home';
+    const ns = e.score_home != null ? `${e.score_home}:${e.score_away}` : null;
+    const changed = ns && ns !== lastScore;
+    if (changed) lastScore = ns;
+    return `<tr>
+      <td class="pbp-clock">${e.game_clock||'—'}</td>
+      <td class="pbp-home">${isH ? fmtE(e) : ''}</td>
+      <td class="pbp-score ${changed?'new':''}">${ns||''}</td>
+      <td class="pbp-away">${!isH ? fmtE(e) : ''}</td>
+    </tr>`;
+  }).join('');
+  area.innerHTML = `<div class="pbp-table-wrap"><table class="pbp-table">
+    <thead><tr><th>Clock</th><th>Home</th><th>Score</th><th>Away</th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table></div>`;
+}
+
+function fmtE(e) {
+  if (!e || e.type==='empty') return '';
+  const j = e.jersey ? `#${e.jersey} ` : '';
+  const n = e.player_name ? e.player_name.split('.').pop().trim()+' ' : '';
+  const skip = ['other','other_player_action','empty','period_start','period_end'];
+  const tag = !skip.includes(e.type) ? `<span class="etag et-${e.type}">${e.type.replace(/_/g,' ')}</span>` : '';
+  return `${j}${n}${tag}`;
+}
+
+// ─── Fetch game ───────────────────────────────────────────────────────────────
+async function fetchGame(gameId) {
+  const el = document.getElementById(`gs-${gameId}`);
+  if (el) ss(el, 'running', 'fetching…');
+  const teamId = curTeam?.id || '';
+  if (!teamId) { if (el) ss(el, 'error', 'no team selected'); return; }
+  try {
+    await fetch(`/api/fetch_game/${teamId}/${gameId}`, {
+      method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}'
+    });
+    poll(`game_${gameId}`, `gs-${gameId}`, () => {
+      loadSchedule(teamId);
+      openGame(gameId);
+    });
+  } catch(e) { if (el) ss(el, 'error', e.message); }
+}
+
+async function fetchSelected() {
+  if (!selected.size || !curTeam) return;
+  document.getElementById('btn-fetch-sel').disabled = true;
+  setStatus('sched-status', 'running', `fetching ${selected.size} games…`);
+  try {
+    await fetch('/api/fetch_games_batch', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ team_id: curTeam.id, game_ids: [...selected], force: false })
+    });
+    poll(`batch_${curTeam.id}`, 'sched-status', () => {
+      document.getElementById('btn-fetch-sel').disabled = false;
+      loadSchedule(curTeam.id);
+      if (curGameId) openGame(curGameId);
+    });
+  } catch(e) {
+    document.getElementById('btn-fetch-sel').disabled = false;
+    setStatus('sched-status', 'error', e.message);
+  }
+}
+
+// ─── Polling ──────────────────────────────────────────────────────────────────
+function poll(taskId, statusId, onDone) {
+  clearInterval(polls[taskId]);
+  polls[taskId] = setInterval(async () => {
+    try {
+      const d = await (await fetch(`/api/task/${taskId}`)).json();
+      const type = d.status==='error' ? 'error' : d.status==='done' ? 'done' : 'running';
+      setStatus(statusId, type, d.message || d.status);
+      if (d.status==='done'||d.status==='error') {
+        clearInterval(polls[taskId]);
+        if (d.status==='done'&&onDone) onDone();
+      }
+    } catch { clearInterval(polls[taskId]); }
+  }, 1500);
+}
+
+// ─── Utils ───────────────────────────────────────────────────────────────────
+function setStatus(id, type, msg) { const el = document.getElementById(id); if (el) ss(el, type, msg); }
+function ss(el, type, msg) { el.className = 'status ' + (type||''); el.textContent = msg; }
+</script>
+</body>
+</html>

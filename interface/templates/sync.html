@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Sync Viewer</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#0f0f0f;--bg1:#141414;--bg2:#1a1a1a;--bg3:#222;--b:#2a2a2a;--b2:#333;--b3:#444;--t:#e8e8e8;--t2:#aaa;--t3:#666;--green:#4caf50;--red:#e53935;--yellow:#f9a825;--blue:#1e88e5}
+body{background:var(--bg);color:var(--t);font-family:system-ui,sans-serif;font-size:13px;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+.topbar{height:44px;background:var(--bg1);border-bottom:1px solid var(--b);display:flex;align-items:center;padding:0 14px;gap:10px;flex-shrink:0}
+.btn-back{display:flex;align-items:center;gap:5px;color:var(--t2);text-decoration:none;font-size:12px;padding:4px 9px;border:1px solid var(--b2);border-radius:3px;cursor:pointer;background:none;transition:all .12s}
+.btn-back:hover{background:var(--bg3);color:var(--t)}
+.tb-title{font-size:13px;font-weight:600}
+.tb-game{font-size:11px;color:var(--t3)}
+.tb-badge{font-size:10px;padding:2px 8px;border-radius:10px;border:1px solid var(--b2);color:var(--t3);margin-left:auto}
+.tb-badge.ok{border-color:var(--green);color:var(--green)}
+.tb-badge.warn{border-color:var(--yellow);color:var(--yellow)}
+.tb-badge.err{border-color:var(--red);color:var(--red)}
+.layout{display:grid;grid-template-columns:1fr 340px;flex:1;min-height:0}
+/* frame panel */
+.frame-panel{display:flex;flex-direction:column;background:#000;border-right:1px solid var(--b);overflow:hidden}
+.frame-wrap{flex:1;position:relative;background:#0a0a0a;overflow:hidden}
+.frame-wrap img{width:100%;height:100%;object-fit:contain;display:block}
+.frame-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;color:#2a2a2a}
+.frame-empty p{font-size:12px;color:var(--t3);text-align:center;line-height:1.6}
+.frame-nav{padding:8px 14px;background:var(--bg1);border-top:1px solid var(--b);display:flex;align-items:center;gap:12px;flex-shrink:0;min-height:60px}
+.fn-clock{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;min-width:52px;color:var(--t)}
+.fn-quarter{font-size:10px;color:var(--t3);margin-top:2px}
+.fn-info{flex:1;font-size:11px;color:var(--t2);line-height:1.6}
+.fn-right{text-align:right}
+.fn-score{font-size:13px;font-weight:600}
+.fn-ts{font-size:10px;color:var(--t3);margin-top:2px}
+.conf-wrap{height:3px;width:70px;background:var(--b2);border-radius:2px;margin-top:4px;margin-left:auto}
+.conf-fill{height:100%;border-radius:2px;background:var(--green);transition:width .3s;width:0}
+/* pbp panel */
+.pbp-panel{display:flex;flex-direction:column;overflow:hidden}
+.pbp-header{padding:9px 12px;border-bottom:1px solid var(--b);background:var(--bg1);flex-shrink:0;display:flex;align-items:center;gap:8px}
+.pbp-title{font-size:10px;font-weight:700;color:var(--t3);text-transform:uppercase;letter-spacing:.5px}
+.pbp-filter{display:flex;gap:3px;margin-left:auto}
+.pbp-filter button{font-size:10px;padding:3px 7px;border-radius:3px;border:1px solid var(--b2);background:var(--bg2);color:var(--t3);cursor:pointer;transition:all .1s}
+.pbp-filter button.active{background:var(--bg3);color:var(--t);border-color:var(--b3)}
+.pbp-feed{flex:1;overflow-y:auto}
+.pbp-feed::-webkit-scrollbar{width:4px}
+.pbp-feed::-webkit-scrollbar-thumb{background:var(--b2);border-radius:2px}
+.q-div{padding:5px 12px;background:var(--bg2);border-bottom:1px solid var(--b);font-size:10px;font-weight:700;color:var(--t3);text-transform:uppercase;letter-spacing:1px;position:sticky;top:0;z-index:2}
+.pbp-row{padding:5px 12px;border-bottom:1px solid var(--b);display:grid;grid-template-columns:36px 1fr 36px;align-items:center;gap:4px;cursor:pointer;transition:background .08s}
+.pbp-row:hover{background:var(--bg2)}
+.pbp-row.active{background:var(--bg3);border-left:2px solid var(--t);padding-left:10px}
+.clk{font-size:10px;color:var(--t3);text-align:center;font-variant-numeric:tabular-nums}
+.clk.s{color:var(--blue)}
+.act{font-size:11px;color:var(--t2)}
+.act.h{text-align:left}.act.a{text-align:right}
+.sco{text-align:center;font-size:11px;font-weight:700;color:var(--t)}
+.tag{display:inline-block;font-size:9px;padding:0 3px;border-radius:2px;border:1px solid;margin-left:2px;vertical-align:middle}
+.tm{color:var(--green);border-color:var(--green)}.tf{color:#81c784;border-color:#81c784}.ts{color:var(--t3);border-color:var(--b2)}.tr{color:#64b5f6;border-color:#64b5f6}.tt{color:var(--red);border-color:var(--red)}.tfo{color:var(--yellow);border-color:var(--yellow)}
+/* setup */
+.setup{padding:20px;overflow-y:auto;flex:1}
+.setup-title{font-size:14px;font-weight:600;margin-bottom:6px}
+.setup-sub{font-size:12px;color:var(--t2);line-height:1.7;margin-bottom:18px}
+.ph-list{display:flex;flex-direction:column;gap:12px;margin-bottom:16px}
+.ph-item{display:flex;gap:10px;align-items:flex-start}
+.ph-dot{width:22px;height:22px;border-radius:50%;border:1px solid var(--b2);background:var(--bg3);display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:var(--t3);flex-shrink:0;margin-top:1px;transition:all .3s}
+.ph-dot.done{background:var(--green);border-color:var(--green);color:#000}
+.ph-dot.run{background:var(--yellow);border-color:var(--yellow);color:#000;animation:pu 1s infinite}
+.ph-dot.err{background:var(--red);border-color:var(--red);color:#fff}
+@keyframes pu{0%,100%{opacity:1}50%{opacity:.5}}
+.ph-name{font-size:12px;font-weight:500;color:var(--t)}
+.ph-desc{font-size:11px;color:var(--t3);margin-top:2px;line-height:1.5}
+.prog-wrap{height:4px;background:var(--b2);border-radius:2px;margin:10px 0;overflow:hidden;display:none}
+.prog-fill{height:100%;border-radius:2px;width:0;transition:width .4s}
+.pf-phase1{background:#42a5f5}.pf-phase2{background:#66bb6a}.pf-phase3{background:#ffa726}.pf-phase4,.pf-done{background:var(--green)}.pf-error{background:var(--red)}
+.st-msg{font-size:11px;color:var(--t3);min-height:16px}
+.st-msg.ok{color:var(--green)}.st-msg.err{color:var(--red)}
+.btn{display:inline-flex;align-items:center;gap:4px;padding:7px 13px;border-radius:3px;border:1px solid var(--b2);background:var(--bg2);color:var(--t2);font-size:12px;cursor:pointer;transition:all .12s}
+.btn:hover:not(:disabled){background:var(--bg3);color:var(--t)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn.primary{background:var(--t);color:#000;border-color:var(--t);font-weight:600}
+.btn.primary:hover:not(:disabled){background:#ccc}
+.btn.sm{padding:4px 8px;font-size:11px}
+.btn-row{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+.rms{font-size:11px;font-weight:600;margin-left:6px}
+.rms.g{color:var(--green)}.rms.w{color:var(--yellow)}.rms.b{color:var(--red)}
+.override-box{margin-top:18px;border-top:1px solid var(--b);padding-top:14px}
+.ov-label{font-size:11px;color:var(--t3);margin-bottom:6px}
+.ov-row{display:flex;gap:6px}
+input.ov-in{flex:1;background:var(--bg3);border:1px solid var(--b2);color:var(--t);padding:6px 9px;border-radius:3px;font-size:11px;outline:none}
+input.ov-in:focus{border-color:var(--b3)}
+/* live frame */
+.live-frame-box{margin-top:16px;border-top:1px solid var(--b);padding-top:12px}
+.live-title{font-size:10px;font-weight:700;color:var(--t3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px;display:flex;align-items:center;gap:6px}
+.live-dot{width:7px;height:7px;border-radius:50%;background:var(--t3)}
+.live-dot.active{background:#f44;animation:pu 1s infinite}
+.err-box{margin-top:10px;padding:10px 12px;background:#1a0a0a;border:1px solid var(--red);border-radius:4px;display:none}
+.err-box pre{font-size:10px;color:#ff8a80;white-space:pre-wrap;word-break:break-all;max-height:160px;overflow-y:auto;line-height:1.45}
+.live-canvas-wrap{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:4px;overflow:hidden}
+.live-canvas-wrap img{width:100%;height:100%;object-fit:contain;display:block}
+.live-canvas-wrap canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.live-meta{margin-top:6px;font-size:10px;color:var(--t3);display:flex;gap:10px;flex-wrap:wrap}
+.live-meta span{color:var(--t2)}
+.live-hit{color:var(--green) !important}
+.live-miss{color:var(--red) !important}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <button class="btn-back" onclick="window.location.href='/'">← Back</button>
+  <div>
+    <div class="tb-title" id="tb-title">Sync Viewer</div>
+    <div class="tb-game">Game {{ game_id }}</div>
+  </div>
+  <span class="tb-badge" id="tb-badge">loading…</span>
+</div>
+
+<div class="layout">
+
+  <!-- LEFT: Frame viewer -->
+  <div class="frame-panel">
+    <div class="frame-wrap" id="frame-wrap">
+      <div class="frame-empty" id="frame-empty">
+        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+        <p id="frame-empty-msg">Click a play-by-play event to view its frame</p>
+      </div>
+      <img id="frame-img" style="display:none" alt="">
+    </div>
+
+    <div class="frame-nav">
+      <div>
+        <div class="fn-clock" id="fn-clock">—</div>
+        <div class="fn-quarter" id="fn-quarter">—</div>
+      </div>
+      <div class="fn-info" id="fn-info"><span style="color:var(--t3)">Select an event</span></div>
+      <div class="fn-right">
+        <div class="fn-score" id="fn-score"></div>
+        <div class="fn-ts" id="fn-ts"></div>
+        <div class="conf-wrap"><div class="conf-fill" id="conf-fill"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- RIGHT: PBP + Setup -->
+  <div class="pbp-panel">
+
+    <div class="pbp-header" id="pbp-header" style="display:none">
+      <span class="pbp-title">Play-by-play</span>
+      <div class="pbp-filter">
+        <button class="active" onclick="setFilter('all',this)">All</button>
+        <button onclick="setFilter('scoring',this)">Scoring</button>
+      </div>
+      <button class="btn sm" onclick="showSetup()" title="Sync settings" style="margin-left:4px">⚙</button>
+    </div>
+
+    <div class="pbp-feed" id="pbp-feed" style="display:none"></div>
+
+    <div class="setup" id="setup-pane">
+      <div class="setup-title">Video Sync</div>
+      <div class="setup-sub">
+        Extracts frames at strategic timestamps and uses OCR to map video
+        time to game clock. Smart algorithm: ~80–150 frame extractions
+        total instead of scanning every 4 seconds.
+      </div>
+
+      <div class="ph-list">
+        <div class="ph-item">
+          <div class="ph-dot" id="pd1">1</div>
+          <div>
+            <div class="ph-name">Find game area</div>
+            <div class="ph-desc" id="dd1">Probe ~10 timestamps to locate the game clock. Handles 30–60 min pre-game warmup.</div>
+          </div>
+        </div>
+        <div class="ph-item">
+          <div class="ph-dot" id="pd2">2</div>
+          <div>
+            <div class="ph-name">Quarter starts</div>
+            <div class="ph-desc" id="dd2">Binary-search to pinpoint each quarter start to ±15s. ~40 extractions.</div>
+          </div>
+        </div>
+        <div class="ph-item">
+          <div class="ph-dot" id="pd3">3</div>
+          <div>
+            <div class="ph-name">PBP precision</div>
+            <div class="ph-desc" id="dd3">For each scoring event, sample 5 frames around expected timestamp. Rolling median refinement.</div>
+          </div>
+        </div>
+        <div class="ph-item">
+          <div class="ph-dot" id="pd4">4</div>
+          <div>
+            <div class="ph-name">Calibrate <span class="rms" id="rms-badge"></span></div>
+            <div class="ph-desc">Final per-quarter offsets with RMS accuracy report.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="prog-wrap" id="prog-wrap">
+        <div class="prog-fill" id="prog-fill"></div>
+      </div>
+      <div class="st-msg" id="st-msg"></div>
+      <div class="err-box" id="err-box"><pre id="err-trace"></pre></div>
+
+      <div class="btn-row">
+        <button class="btn primary" id="btn-run" onclick="startSync(false)">▶ Run Sync</button>
+        <button class="btn" id="btn-rerun" onclick="startSync(true)" style="display:none">↻ Re-run</button>
+        <button class="btn" id="btn-pbp" onclick="showPBP()" style="display:none">View PBP →</button>
+      </div>
+
+      <div class="override-box">
+        <div class="ov-label">Override video (paste YouTube URL or ID)</div>
+        <div class="ov-row">
+          <input class="ov-in" id="vid-in" type="text" placeholder="https://youtube.com/watch?v=… or 11-char ID">
+          <button class="btn" onclick="setVideo()">Set</button>
+        </div>
+        <div class="st-msg" id="vid-msg"></div>
+      </div>
+
+      <!-- Live frame preview -->
+      <div class="live-frame-box" id="live-frame-box" style="display:none">
+        <div class="live-title">
+          <div class="live-dot" id="live-dot"></div>
+          Live frame detection
+          <span id="live-ts" style="margin-left:auto;color:var(--t3)"></span>
+        </div>
+        <div class="live-canvas-wrap">
+          <img id="live-img" src="" alt="" style="display:none">
+          <canvas id="live-canvas"></canvas>
+        </div>
+        <div class="live-meta" id="live-meta"></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+const GAME_ID = {{ game_id | tojson }};
+let pbpData   = null;
+let calData   = null;
+let status    = null;
+let filter    = 'all';
+let activeIdx = -1;
+let pollTmr   = null;
+
+// ─── Init ─────────────────────────────────────────────────────────────────────
+async function init() {
+  // Load PBP
+  try {
+    const r = await fetch(`/api/sync/${GAME_ID}/pbp_with_ts`);
+    if (r.ok) { pbpData = await r.json(); }
+  } catch(e) {}
+
+  if (pbpData) {
+    document.getElementById('tb-title').textContent =
+      `${pbpData.home_team} vs ${pbpData.away_team}`;
+  }
+
+  await refreshStatus();
+}
+
+// ─── Status & phase dots ──────────────────────────────────────────────────────
+async function refreshStatus(poll = false) {
+  try {
+    const r = await fetch(`/api/sync/${GAME_ID}/status`);
+    if (!r.ok) return;
+    status = await r.json();
+  } catch(e) { return; }
+
+  renderDots();
+  renderBadge();
+
+  if (status.calibrated && !calData) {
+    try {
+      const r2 = await fetch(`/api/sync/${GAME_ID}/calibration`);
+      if (r2.ok) {
+        calData = await r2.json();
+        attachTs();
+      }
+    } catch(e) {}
+  }
+
+  if (status.running) {
+    startPoll();
+  } else {
+    stopPoll();
+    if (status.calibrated) {
+      renderPBP();
+      showPBP();
+    }
+  }
+}
+
+function renderDots() {
+  const ph = {1: status.phase1_done, 2: status.phase2_done,
+              3: status.phase3_done, 4: status.calibrated};
+  // Which phase is currently running?
+  let runN = -1;
+  if (status.running) {
+    const m = (status.phase || '').match(/\d/);
+    runN = m ? parseInt(m[0]) : 1;
+  }
+
+  for (let n = 1; n <= 4; n++) {
+    const dot = document.getElementById(`pd${n}`);
+    if (!dot) continue;
+    dot.className = 'ph-dot';
+    if (ph[n]) { dot.classList.add('done'); dot.textContent = '✓'; }
+    else if (n === runN) { dot.classList.add('run'); dot.textContent = '…'; }
+    else { dot.textContent = n; }
+  }
+
+  // Update descriptions with live data
+  if (status.q_starts_vts?.length) {
+    document.getElementById('dd2').textContent =
+      status.q_starts_vts.map((t,i) =>
+        `Q${i+1} starts at ${(t/60).toFixed(1)}min`).join(' · ');
+  }
+
+  const rms = status.rms_error_s;
+  if (rms != null) {
+    const el  = document.getElementById('rms-badge');
+    const cls = rms < 3 ? 'g' : rms < 10 ? 'w' : 'b';
+    el.textContent = `±${rms}s`; el.className = `rms ${cls}`;
+    document.getElementById('btn-rerun').style.display = '';
+    document.getElementById('btn-pbp').style.display   = '';
+    document.getElementById('btn-run').textContent = '↻ Re-sync';
+  }
+
+  // Progress bar — use REAL progress from server, not fake animation
+  const wrap = document.getElementById('prog-wrap');
+  const fill = document.getElementById('prog-fill');
+  if (status.running || status.calibrated) {
+    wrap.style.display = 'block';
+    const pct = status.running ? (status.progress || 0) * 100 : 100;
+    fill.style.width = pct + '%';
+    const ph = status.phase || (status.calibrated ? 'done' : '');
+    fill.className = `prog-fill pf-${ph}`;
+  }
+
+  if (status.message) setMsg(status.message, status.running ? '' : (status.calibrated ? 'ok' : ''));
+}
+
+function renderBadge() {
+  const b = document.getElementById('tb-badge');
+  if (status.running) {
+    b.className = 'tb-badge warn';
+    b.textContent = `${status.phase || 'running'}…`;
+  } else if (status.calibrated) {
+    const r = status.rms_error_s;
+    b.className = r < 3 ? 'tb-badge ok' : 'tb-badge warn';
+    b.textContent = `synced ±${r}s`;
+  } else {
+    b.className = 'tb-badge';
+    b.textContent = 'not synced';
+  }
+}
+
+// ─── Panel visibility ─────────────────────────────────────────────────────────
+function showSetup() {
+  document.getElementById('setup-pane').style.display = '';
+  document.getElementById('pbp-feed').style.display = 'none';
+  document.getElementById('pbp-header').style.display = 'none';
+}
+function showPBP() {
+  if (!status?.calibrated) { showSetup(); return; }
+  document.getElementById('setup-pane').style.display = 'none';
+  document.getElementById('pbp-feed').style.display  = '';
+  document.getElementById('pbp-header').style.display = '';
+}
+
+// ─── PBP ─────────────────────────────────────────────────────────────────────
+function attachTs() {
+  if (!pbpData?.events || !calData) return;
+  const off = calData.quarter_offsets || {};
+  pbpData.events.forEach(e => {
+    const q = e.quarter; const ela = e.game_elapsed_s;
+    if (ela == null) return;
+    const o = off[q] ?? off[String(q)];
+    if (o == null) return;
+    e.video_ts_s = Math.round((o + ela - (q-1)*600) * 10) / 10;
+  });
+}
+
+function getEvents() {
+  if (!pbpData?.events) return [];
+  if (filter === 'scoring')
+    return pbpData.events.filter(e => e.type==='shot_made'||e.type==='ft_made');
+  return pbpData.events;
+}
+
+function setFilter(mode, el) {
+  filter = mode;
+  document.querySelectorAll('.pbp-filter button').forEach(b=>b.classList.remove('active'));
+  el.classList.add('active');
+  renderPBP();
+}
+
+function renderPBP() {
+  const events = getEvents();
+  const feed   = document.getElementById('pbp-feed');
+  if (!events.length) {
+    feed.innerHTML = '<div style="padding:20px;color:var(--t3)">No events</div>'; return;
+  }
+  const tags = {shot_made:['tm','●'],ft_made:['tf','FT'],shot_miss:['ts','○'],
+                rebound:['tr','REB'],turnover:['tt','TO'],foul:['tfo','F']};
+  const tag  = t => tags[t] ? `<span class="tag ${tags[t][0]}">${tags[t][1]}</span>` : '';
+
+  let html = ''; let lastQ = 0;
+  events.forEach((e, i) => {
+    if (e.quarter !== lastQ) {
+      html += `<div class="q-div">Quarter ${e.quarter}</div>`; lastQ = e.quarter;
+    }
+    const hasTs = e.video_ts_s != null;
+    const act   = (e.action||e.type||'') + tag(e.type);
+    const hm    = e.team === 'home';
+    html += `<div class="pbp-row${hasTs?' ht':''}${i===activeIdx?' active':''}"
+                  data-idx="${i}" onclick="selectEv(${i})">
+      ${hm?`<div class="act h">${act}</div>`:'<div></div>'}
+      <div style="text-align:center">
+        <div class="clk${hasTs?' s':''}">${e.game_clock||'—'}</div>
+        ${e.score_home!=null?`<div class="sco">${e.score_home}–${e.score_away}</div>`:'<div></div>'}
+      </div>
+      ${!hm?`<div class="act a">${act}</div>`:'<div></div>'}
+    </div>`;
+  });
+  feed.innerHTML = html;
+}
+
+// ─── Event selection → frame load ────────────────────────────────────────────
+async function selectEv(idx) {
+  const events = getEvents();
+  if (idx < 0 || idx >= events.length) return;
+  const e = events[idx];
+  activeIdx = idx;
+
+  // Highlight
+  document.querySelectorAll('.pbp-row').forEach(r=>r.classList.remove('active'));
+  const row = document.querySelector(`.pbp-row[data-idx="${idx}"]`);
+  if (row) { row.classList.add('active'); row.scrollIntoView({behavior:'smooth',block:'nearest'}); }
+
+  // Nav bar
+  const q = e.quarter; const ela = e.game_elapsed_s || 0;
+  const elaQ = ela - (q-1)*600;
+  const rem  = Math.max(0, 600 - elaQ);
+  document.getElementById('fn-clock').textContent   = `${Math.floor(rem/60)}:${String(Math.floor(rem%60)).padStart(2,'0')}`;
+  document.getElementById('fn-quarter').textContent = `Quarter ${q}`;
+  document.getElementById('fn-score').textContent   = e.score_home!=null ? `${e.score_home} – ${e.score_away}` : '';
+  document.getElementById('fn-ts').textContent      = e.video_ts_s!=null ? `video ${fmtTs(e.video_ts_s)}` : 'no timestamp';
+  const teamName = e.team==='home' ? pbpData?.home_team : pbpData?.away_team;
+  document.getElementById('fn-info').innerHTML      =
+    `<strong>${e.action||e.type||'—'}</strong>` +
+    (teamName ? ` <span style="color:var(--t3)">${teamName}</span>` : '') +
+    (e.player ? ` #${e.player}` : '');
+
+  // Frame
+  if (e.video_ts_s != null && status?.video_id) {
+    loadFrame(status.video_id, e.video_ts_s);
+  } else {
+    setEmptyFrame(e.video_ts_s == null ? 'No timestamp — run sync first' : 'Frame not available');
+  }
+}
+
+function loadFrame(videoId, ts) {
+  const img  = document.getElementById('frame-img');
+  const emp  = document.getElementById('frame-empty');
+  img.onload  = () => { img.style.display='block'; emp.style.display='none'; };
+  img.onerror = () => setEmptyFrame(`Frame not extracted for ${fmtTs(ts)}`);
+  img.src = `/data/frames/${videoId}/${ts.toFixed(1)}.jpg`;
+}
+
+function setEmptyFrame(msg) {
+  document.getElementById('frame-img').style.display = 'none';
+  document.getElementById('frame-empty').style.display = 'flex';
+  document.getElementById('frame-empty-msg').textContent = msg;
+}
+
+function fmtTs(s) {
+  return `${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
+}
+
+// ─── Sync run & poll ──────────────────────────────────────────────────────────
+async function startSync(force) {
+  document.getElementById('btn-run').disabled = true;
+  document.getElementById('prog-wrap').style.display = 'block';
+  setMsg('Starting…','');
+  startLivePreview();
+
+  const r = await fetch(`/api/sync/${GAME_ID}/run`, {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({force})
+  });
+  const body = await r.json();
+
+  if (!r.ok) {
+    setMsg(body.error||'Error starting sync','err');
+    document.getElementById('btn-run').disabled = false;
+    return;
+  }
+  startPoll();
+}
+
+function startPoll() {
+  if (pollTmr) return;
+  pollTmr = setInterval(doPoll, 1500);
+}
+function stopPoll() {
+  if (pollTmr) { clearInterval(pollTmr); pollTmr = null; }
+  stopLivePreview();
+}
+
+async function doPoll() {
+  try {
+    const r = await fetch(`/api/sync/${GAME_ID}/status`);
+    if (!r.ok) return;
+    status = await r.json();
+    renderDots();
+    renderBadge();
+    if (status.message) setMsg(status.message, '');
+
+    if (!status.running) {
+      stopPoll();
+      stopLivePreview();
+      document.getElementById('btn-run').disabled = false;
+      if (status.task_error) {
+        setMsg('Sync crashed: ' + status.task_error, 'err');
+        const box = document.getElementById('err-box');
+        const pre = document.getElementById('err-trace');
+        pre.textContent = status.task_traceback || status.task_error;
+        box.style.display = 'block';
+      } else if (status.calibrated) {
+        document.getElementById('err-box').style.display = 'none';
+        const rc = await fetch(`/api/sync/${GAME_ID}/calibration`);
+        if (rc.ok) { calData = await rc.json(); attachTs(); }
+        const rp = await fetch(`/api/sync/${GAME_ID}/pbp_with_ts`);
+        if (rp.ok) { pbpData = await rp.json(); attachTs(); renderPBP(); }
+        setMsg(`Done — RMS ±${status.rms_error_s}s`, 'ok');
+        showPBP();
+      }
+    }
+  } catch(e) {}
+}
+
+function setMsg(msg, cls) {
+  const el = document.getElementById('st-msg');
+  el.textContent = msg; el.className = 'st-msg' + (cls?' '+cls:'');
+}
+
+// ─── Video override ───────────────────────────────────────────────────────────
+async function setVideo() {
+  const raw = document.getElementById('vid-in').value.trim();
+  const m   = raw.match(/(?:v=|youtu\.be\/|shorts\/)([A-Za-z0-9_-]{11})/);
+  const vid = m ? m[1] : (raw.length===11 ? raw : null);
+  const msg = document.getElementById('vid-msg');
+  if (!vid) { msg.textContent='Invalid ID or URL'; msg.className='st-msg err'; return; }
+
+  const r = await fetch(`/api/game/${GAME_ID}/set_video`, {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({video_id: vid})
+  });
+  const body = await r.json();
+  if (r.ok) {
+    msg.textContent=`Set to ${vid}`; msg.className='st-msg ok';
+    document.getElementById('vid-in').value='';
+    setTimeout(()=>refreshStatus(),600);
+  } else {
+    msg.textContent=body.error||'Error'; msg.className='st-msg err';
+  }
+}
+
+// ─── Live frame preview ───────────────────────────────────────────────────────
+let liveTmr    = null;
+let lastLiveTs = null;
+
+function startLivePreview() {
+  document.getElementById('live-frame-box').style.display = '';
+  document.getElementById('live-dot').className = 'live-dot active';
+  if (liveTmr) return;
+  liveTmr = setInterval(fetchLiveFrame, 800);
+}
+
+function stopLivePreview() {
+  document.getElementById('live-dot').className = 'live-dot';
+  if (liveTmr) { clearInterval(liveTmr); liveTmr = null; }
+}
+
+async function fetchLiveFrame() {
+  try {
+    const r = await fetch(`/api/sync/${GAME_ID}/live_frame`);
+    if (!r.ok) return;
+    const d = await r.json();
+    if (!d.frame_url || d.ts_s === lastLiveTs) return;
+    lastLiveTs = d.ts_s;
+    updateLiveFrame(d);
+  } catch(e) {}
+}
+
+function updateLiveFrame(d) {
+  const img    = document.getElementById('live-img');
+  const canvas = document.getElementById('live-canvas');
+  const meta   = document.getElementById('live-meta');
+  const tsEl   = document.getElementById('live-ts');
+
+  // Timestamp label
+  const m = Math.floor(d.ts_s / 60), s = Math.floor(d.ts_s % 60);
+  tsEl.textContent = `${m}:${String(s).padStart(2,'0')}`;
+
+  // Load frame image
+  const url = d.frame_url + '?t=' + Date.now(); // cache bust
+  img.onload = () => {
+    img.style.display = 'block';
+    drawOverlay(canvas, img, d);
+  };
+  img.onerror = () => { img.style.display = 'none'; };
+  img.src = url;
+
+  // Meta row
+  const status = d.status || 'unknown';
+  const isHit  = status === 'hit' || status === 'score_only';
+  let parts = [];
+  if (d.clock_str)
+    parts.push(`<span class="live-hit">🕒 ${d.clock_str}</span>`);
+  if (d.score_home != null)
+    parts.push(`<span class="live-hit">Score ${d.score_home}:${d.score_away}</span>`);
+  if (!isHit)
+    parts.push(`<span class="live-miss">No overlay detected</span>`);
+  if (d.bar_rect)
+    parts.push(`<span>bar: ${d.bar_rect.style || ''}</span>`);
+  if (d.conf != null && isHit)
+    parts.push(`<span>conf ${(d.conf*100).toFixed(0)}%</span>`);
+  meta.innerHTML = parts.join('<span style="color:var(--b3)"> · </span>');
+}
+
+function drawOverlay(canvas, img, d) {
+  // Size canvas to match displayed image
+  const wrap = canvas.parentElement;
+  canvas.width  = wrap.clientWidth;
+  canvas.height = wrap.clientHeight;
+
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  if (!d.bar_rect) return;
+
+  const br = d.bar_rect;
+  // bar_rect is in PIXEL coords relative to the original extracted frame.
+  // The img is displayed at canvas size with object-fit:contain.
+  // We need to map pixel coords → canvas coords.
+
+  const naturalW = img.naturalWidth  || 720;
+  const naturalH = img.naturalHeight || 405;
+  const dispW    = canvas.width;
+  const dispH    = canvas.height;
+
+  // object-fit: contain — compute letterbox offsets
+  const scale  = Math.min(dispW / naturalW, dispH / naturalH);
+  const fitW   = naturalW * scale;
+  const fitH   = naturalH * scale;
+  const offX   = (dispW - fitW) / 2;
+  const offY   = (dispH - fitH) / 2;
+
+  const rx = offX + br.x * scale;
+  const ry = offY + br.y * scale;
+  const rw = br.w * scale;
+  const rh = br.h * scale;
+
+  const isHit = d.status === 'hit' || d.status === 'score_only';
+  ctx.strokeStyle = isHit ? '#4caf50' : '#f44336';
+  ctx.lineWidth   = 2;
+  ctx.shadowColor = isHit ? '#4caf5088' : '#f4433688';
+  ctx.shadowBlur  = 6;
+  ctx.strokeRect(rx, ry, rw, rh);
+
+  // Label above the box
+  const label = d.clock_str
+    ? `🕒 ${d.clock_str}${d.score_home!=null ? '  '+d.score_home+':'+d.score_away : ''}`
+    : (d.score_home != null ? `${d.score_home} : ${d.score_away}` : 'detected');
+
+  ctx.shadowBlur  = 0;
+  ctx.font        = `bold ${Math.max(10, rh * 0.6)}px system-ui`;
+  ctx.fillStyle   = isHit ? '#4caf50' : '#f44336';
+  ctx.fillText(label, rx + 3, Math.max(14, ry - 4));
+}
+
+window.addEventListener('load', init);
+</script>
+</body>
+</html>
