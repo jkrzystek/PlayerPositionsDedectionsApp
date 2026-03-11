@@ -1,5 +1,5 @@
 # Basketball Analytics — Dev Tool
-**2 Liga Mężczyzn | GMS Polaris KKS Tarnowskie Góry**
+**2 Liga Mężczyzn**
 
 ## Quick Start
 
@@ -52,7 +52,7 @@ python modules/module_02_pzkosz_connector.py 202417 \
 
 ### Module 03 — Game Finder (`modules/module_03_game_finder.py`)
 - Fetches the team's full schedule from PZKosz
-- Finds all games (home + away) for GMS Polaris in the current season
+- Finds all games (home + away) for teams in the current season
 - Caches in `data/cache/schedule_{team_id}.json`
 
 **Test directly:**

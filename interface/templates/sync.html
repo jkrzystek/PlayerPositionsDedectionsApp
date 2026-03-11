@@ -85,20 +85,19 @@ body{background:var(--bg);color:var(--t);font-family:system-ui,sans-serif;font-s
 .ov-row{display:flex;gap:6px}
 input.ov-in{flex:1;background:var(--bg3);border:1px solid var(--b2);color:var(--t);padding:6px 9px;border-radius:3px;font-size:11px;outline:none}
 input.ov-in:focus{border-color:var(--b3)}
-/* live frame */
-.live-frame-box{margin-top:16px;border-top:1px solid var(--b);padding-top:12px}
-.live-title{font-size:10px;font-weight:700;color:var(--t3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px;display:flex;align-items:center;gap:6px}
-.live-dot{width:7px;height:7px;border-radius:50%;background:var(--t3)}
-.live-dot.active{background:#f44;animation:pu 1s infinite}
-.err-box{margin-top:10px;padding:10px 12px;background:#1a0a0a;border:1px solid var(--red);border-radius:4px;display:none}
-.err-box pre{font-size:10px;color:#ff8a80;white-space:pre-wrap;word-break:break-all;max-height:160px;overflow-y:auto;line-height:1.45}
-.live-canvas-wrap{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:4px;overflow:hidden}
-.live-canvas-wrap img{width:100%;height:100%;object-fit:contain;display:block}
-.live-canvas-wrap canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-.live-meta{margin-top:6px;font-size:10px;color:var(--t3);display:flex;gap:10px;flex-wrap:wrap}
-.live-meta span{color:var(--t2)}
-.live-hit{color:var(--green) !important}
-.live-miss{color:var(--red) !important}
+/* tools banner */
+.tools-bar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;padding:8px 10px;background:var(--bg3);border-radius:4px;border:1px solid var(--b)}
+.tool-chip{font-size:10px;padding:2px 7px;border-radius:8px;border:1px solid}
+.tool-ok{color:#4caf50;border-color:#4caf50;background:#0a1f0a}
+.tool-err{color:#e53935;border-color:#e53935;background:#1f0a0a}
+/* test frame panel */
+.test-box{margin-top:18px;border-top:1px solid var(--b);padding-top:14px}
+.test-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.test-ts{display:flex;gap:4px;align-items:center;font-size:11px;color:var(--t3)}
+.test-ts input{width:65px;background:var(--bg3);border:1px solid var(--b2);color:var(--t);padding:5px 7px;border-radius:3px;font-size:11px;outline:none;text-align:center}
+.test-ts span{font-size:10px;color:var(--t3)}
+.test-result{margin-top:10px;font-size:11px;line-height:1.7;color:var(--t2);display:none}
+.test-result.ok{color:var(--green)}.test-result.warn{color:var(--yellow)}.test-result.err{color:var(--red)}
 </style>
 </head>
 <body>
@@ -122,6 +121,7 @@ input.ov-in:focus{border-color:var(--b3)}
         <p id="frame-empty-msg">Click a play-by-play event to view its frame</p>
       </div>
       <img id="frame-img" style="display:none" alt="">
+      <canvas id="frame-canvas" style="position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;display:none"></canvas>
     </div>
 
     <div class="frame-nav">
@@ -135,6 +135,16 @@ input.ov-in:focus{border-color:var(--b3)}
         <div class="fn-ts" id="fn-ts"></div>
         <div class="conf-wrap"><div class="conf-fill" id="conf-fill"></div></div>
       </div>
+    </div>
+
+    <!-- Overlay detection panel -->
+    <div id="detect-panel" style="display:none;padding:7px 14px;background:var(--bg2);border-top:1px solid var(--b);flex-shrink:0">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+        <span style="font-size:10px;font-weight:700;color:var(--t3);text-transform:uppercase;letter-spacing:.5px">Overlay Detection</span>
+        <span id="det-pos-badge" style="font-size:9px;padding:1px 6px;border-radius:8px;border:1px solid var(--b3);color:var(--t3)"></span>
+        <span id="det-conf-badge" style="font-size:9px;padding:1px 6px;border-radius:8px;margin-left:auto"></span>
+      </div>
+      <div id="det-texts" style="display:flex;flex-wrap:wrap;gap:4px;max-height:52px;overflow:hidden"></div>
     </div>
   </div>
 
@@ -158,6 +168,15 @@ input.ov-in:focus{border-color:var(--b3)}
         Extracts frames at strategic timestamps and uses OCR to map video
         time to game clock. Smart algorithm: ~80–150 frame extractions
         total instead of scanning every 4 seconds.
+      </div>
+
+      <!-- Tools status -->
+      <div class="tools-bar" id="tools-bar">
+        <span style="font-size:10px;color:var(--t3);margin-right:2px">Tools:</span>
+        <span class="tool-chip" id="tool-imageio">imageio-ffmpeg …</span>
+        <span class="tool-chip" id="tool-ffmpeg">ffmpeg …</span>
+        <span class="tool-chip" id="tool-ffprobe" title="optional — ffmpeg covers this role">ffprobe …</span>
+        <span class="tool-chip" id="tool-ytdlp">yt-dlp …</span>
       </div>
 
       <div class="ph-list">
@@ -195,7 +214,6 @@ input.ov-in:focus{border-color:var(--b3)}
         <div class="prog-fill" id="prog-fill"></div>
       </div>
       <div class="st-msg" id="st-msg"></div>
-      <div class="err-box" id="err-box"><pre id="err-trace"></pre></div>
 
       <div class="btn-row">
         <button class="btn primary" id="btn-run" onclick="startSync(false)">▶ Run Sync</button>
@@ -212,18 +230,21 @@ input.ov-in:focus{border-color:var(--b3)}
         <div class="st-msg" id="vid-msg"></div>
       </div>
 
-      <!-- Live frame preview -->
-      <div class="live-frame-box" id="live-frame-box" style="display:none">
-        <div class="live-title">
-          <div class="live-dot" id="live-dot"></div>
-          Live frame detection
-          <span id="live-ts" style="margin-left:auto;color:var(--t3)"></span>
+      <!-- Test frame detection -->
+      <div class="test-box">
+        <div class="ov-label">🔬 Test overlay detection on a single frame</div>
+        <div class="test-row">
+          <div class="test-ts">
+            <span>Min</span>
+            <input type="number" id="test-min" value="36" min="0" max="180" step="1">
+            <span>:</span>
+            <input type="number" id="test-sec" value="0" min="0" max="59" step="1">
+          </div>
+          <button class="btn primary" id="btn-test" onclick="runTestFrame()">▶ Test Frame</button>
+          <button class="btn" id="btn-test-prev" onclick="testStep(-60)" title="−1 min" style="display:none">◀</button>
+          <button class="btn" id="btn-test-next" onclick="testStep(60)"  title="+1 min" style="display:none">▶</button>
         </div>
-        <div class="live-canvas-wrap">
-          <img id="live-img" src="" alt="" style="display:none">
-          <canvas id="live-canvas"></canvas>
-        </div>
-        <div class="live-meta" id="live-meta"></div>
+        <div class="test-result" id="test-result"></div>
       </div>
     </div>
 
@@ -241,6 +262,8 @@ let pollTmr   = null;
 
 // ─── Init ─────────────────────────────────────────────────────────────────────
 async function init() {
+  checkTools();  // Show tool status immediately
+
   // Load PBP
   try {
     const r = await fetch(`/api/sync/${GAME_ID}/pbp_with_ts`);
@@ -451,18 +474,197 @@ async function selectEv(idx) {
 
   // Frame
   if (e.video_ts_s != null && status?.video_id) {
-    loadFrame(status.video_id, e.video_ts_s);
+    loadFrame(status.video_id, e.video_ts_s, e);
   } else {
+    clearCanvas();
     setEmptyFrame(e.video_ts_s == null ? 'No timestamp — run sync first' : 'Frame not available');
   }
 }
 
-function loadFrame(videoId, ts) {
-  const img  = document.getElementById('frame-img');
-  const emp  = document.getElementById('frame-empty');
-  img.onload  = () => { img.style.display='block'; emp.style.display='none'; };
-  img.onerror = () => setEmptyFrame(`Frame not extracted for ${fmtTs(ts)}`);
+function loadFrame(videoId, ts, eventData) {
+  const img   = document.getElementById('frame-img');
+  const emp   = document.getElementById('frame-empty');
+  const cvs   = document.getElementById('frame-canvas');
+
+  img.onload = () => {
+    img.style.display = 'block';
+    emp.style.display = 'none';
+    // After image renders, fetch and draw detection overlay
+    fetchAndDrawMeta(videoId, ts);
+  };
+  img.onerror = () => {
+    clearCanvas();
+    setEmptyFrame(`Frame not extracted for ${fmtTs(ts)}`);
+  };
+  clearCanvas();
   img.src = `/data/frames/${videoId}/${ts.toFixed(1)}.jpg`;
+}
+
+// ─── Canvas overlay drawing ───────────────────────────────────────────────────
+
+function clearCanvas() {
+  const cvs = document.getElementById('frame-canvas');
+  const ctx = cvs.getContext('2d');
+  ctx.clearRect(0, 0, cvs.width, cvs.height);
+  cvs.style.display = 'none';
+  document.getElementById('detect-panel').style.display = 'none';
+}
+
+function getImgRenderedBounds(img) {
+  // Accounts for object-fit:contain — computes actual rendered image rect
+  const nw = img.naturalWidth  || img.width;
+  const nh = img.naturalHeight || img.height;
+  const ew = img.clientWidth;
+  const eh = img.clientHeight;
+  if (!nw || !nh) return { x: 0, y: 0, w: ew, h: eh };
+  const nAsp = nw / nh, eAsp = ew / eh;
+  let w, h, x, y;
+  if (nAsp > eAsp) { w = ew; h = ew / nAsp; x = 0;           y = (eh - h) / 2; }
+  else             { h = eh; w = eh * nAsp;  y = 0;           x = (ew - w) / 2; }
+  return { x, y, w, h };
+}
+
+async function fetchAndDrawMeta(videoId, ts) {
+  try {
+    const r = await fetch(`/api/sync/${GAME_ID}/frame_meta/${ts.toFixed(1)}`);
+    if (!r.ok) return;
+    const meta = await r.json();
+    drawDetectionOverlay(meta);
+    renderDetectPanel(meta);
+  } catch(e) {}
+}
+
+function drawDetectionOverlay(meta) {
+  const img = document.getElementById('frame-img');
+  const cvs = document.getElementById('frame-canvas');
+  if (!img || img.style.display === 'none') return;
+
+  // Sync canvas size to element size
+  cvs.width  = img.clientWidth;
+  cvs.height = img.clientHeight;
+
+  const ctx = cvs.getContext('2d');
+  ctx.clearRect(0, 0, cvs.width, cvs.height);
+  const b   = getImgRenderedBounds(img);
+  let drew  = false;
+
+  function normToCanvas(nx, ny, nw, nh) {
+    return { x: b.x + nx * b.w, y: b.y + ny * b.h, w: nw * b.w, h: nh * b.h };
+  }
+  function pxToCanvas(x0, y0, x1, y1, imgW, imgH) {
+    return normToCanvas(x0/imgW, y0/imgH, (x1-x0)/imgW, (y1-y0)/imgH);
+  }
+
+  // ── Draw runner-up candidate rectangles (grey, dashed) ────────────────────
+  const allRects = meta.all_rects || [];
+  if (allRects.length > 1) {
+    // We need image pixel dimensions — store them in meta if available
+    const iW = meta.img_w || 1280;
+    const iH = meta.img_h || 720;
+    allRects.slice(1).forEach((rc, i) => {
+      const r = pxToCanvas(rc.x0, rc.y0, rc.x1, rc.y1, iW, iH);
+      ctx.save();
+      ctx.strokeStyle = `rgba(150,150,150,${0.5 - i*0.1})`;
+      ctx.lineWidth   = 1;
+      ctx.setLineDash([4, 3]);
+      ctx.strokeRect(r.x, r.y, r.w, r.h);
+      ctx.font      = '8px system-ui';
+      ctx.fillStyle = 'rgba(150,150,150,0.7)';
+      ctx.fillText(`#${i+2} ${(rc.score*100).toFixed(0)}%`, r.x + 2, r.y + 9);
+      ctx.restore();
+    });
+  }
+
+  // ── Draw best overlay bounding box (green, solid) ─────────────────────────
+  if (meta.overlay_bbox) {
+    const [nx, ny, nw, nh] = meta.overlay_bbox;
+    const r = normToCanvas(nx, ny, nw, nh);
+    ctx.save();
+    ctx.strokeStyle = '#4caf50';
+    ctx.lineWidth   = 2.5;
+    ctx.setLineDash([]);
+    ctx.strokeRect(r.x, r.y, r.w, r.h);
+    ctx.fillStyle = 'rgba(76,175,80,0.06)';
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    // Score label
+    const sc = meta.overlay_conf != null ? ` ${Math.round(meta.overlay_conf*100)}%` : '';
+    const pos = meta.strip || '';
+    ctx.fillStyle = '#4caf50';
+    ctx.font      = 'bold 10px system-ui';
+    ctx.fillText(`OVERLAY${sc} ${pos}`, r.x + 3, r.y > 14 ? r.y - 3 : r.y + 12);
+    ctx.restore();
+    drew = true;
+  }
+
+  // ── Draw individual text token boxes (blue dashed) ────────────────────────
+  if (meta.overlay_texts && meta.overlay_texts.length) {
+    meta.overlay_texts.forEach(t => {
+      const r        = normToCanvas(t.nx, t.ny, t.nw, t.nh);
+      const isClock  = !!t.text.match(/^\d{1,2}:\d{2}$/);
+      const isScore  = !!t.text.match(/^\d{1,3}$/);
+      const color    = isClock ? '#f9a825' : isScore ? '#ff7043' : 'rgba(100,181,246,0.85)';
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth   = isClock ? 2 : 1;
+      ctx.setLineDash(isClock ? [] : [3, 2]);
+      ctx.strokeRect(r.x, r.y, r.w, r.h);
+      ctx.font      = `${isClock ? 'bold ' : ''}9px system-ui`;
+      ctx.fillStyle = color;
+      const label   = `${t.text}`;
+      ctx.fillText(label, r.x, r.y > 12 ? r.y - 2 : r.y + r.h + 9);
+      ctx.restore();
+      drew = true;
+    });
+  }
+
+  // ── Draw clock highlight (yellow, thick) ──────────────────────────────────
+  if (meta.clock_pos) {
+    const {x:nx, y:ny, w:nw, h:nh} = meta.clock_pos;
+    const r = normToCanvas(nx, ny, nw, nh);
+    ctx.save();
+    ctx.strokeStyle = '#f9a825';
+    ctx.lineWidth   = 2.5;
+    ctx.setLineDash([]);
+    ctx.strokeRect(r.x - 2, r.y - 2, r.w + 4, r.h + 4);
+    ctx.restore();
+    drew = true;
+  }
+
+  cvs.style.display = drew ? 'block' : 'none';
+}
+
+function renderDetectPanel(meta) {
+  const panel = document.getElementById('detect-panel');
+  if (!meta.overlay_bbox && (!meta.overlay_texts || !meta.overlay_texts.length)) {
+    panel.style.display = 'none';
+    return;
+  }
+
+  panel.style.display = 'block';
+
+  const posBadge  = document.getElementById('det-pos-badge');
+  const confBadge = document.getElementById('det-conf-badge');
+  const textsDiv  = document.getElementById('det-texts');
+
+  posBadge.textContent = meta.strip ? meta.strip.toUpperCase() : '—';
+
+  const conf = meta.overlay_conf || 0;
+  confBadge.textContent = `conf ${Math.round(conf * 100)}%`;
+  confBadge.style.cssText = `font-size:9px;padding:1px 6px;border-radius:8px;border:1px solid;` +
+    (conf > 0.6 ? 'color:#4caf50;border-color:#4caf50'
+    : conf > 0.3 ? 'color:#f9a825;border-color:#f9a825'
+    : 'color:#e53935;border-color:#e53935');
+
+  const texts = meta.overlay_texts || [];
+  textsDiv.innerHTML = texts.map(t => {
+    const isClock = !!t.text.match(/^\d{1,2}:\d{2}$/);
+    const style   = isClock
+      ? 'background:#332500;color:#f9a825;border-color:#f9a825'
+      : 'background:#0d1f2d;color:#64b5f6;border-color:#1e3a54';
+    return `<span style="font-size:10px;padding:1px 6px;border-radius:3px;border:1px solid;${style}" title="conf:${t.conf}">
+      ${t.text}${isClock ? ' 🕐' : ''}
+    </span>`;
+  }).join('');
 }
 
 function setEmptyFrame(msg) {
@@ -480,7 +682,6 @@ async function startSync(force) {
   document.getElementById('btn-run').disabled = true;
   document.getElementById('prog-wrap').style.display = 'block';
   setMsg('Starting…','');
-  startLivePreview();
 
   const r = await fetch(`/api/sync/${GAME_ID}/run`, {
     method:'POST', headers:{'Content-Type':'application/json'},
@@ -502,7 +703,6 @@ function startPoll() {
 }
 function stopPoll() {
   if (pollTmr) { clearInterval(pollTmr); pollTmr = null; }
-  stopLivePreview();
 }
 
 async function doPoll() {
@@ -514,18 +714,51 @@ async function doPoll() {
     renderBadge();
     if (status.message) setMsg(status.message, '');
 
+    // Live frame preview during scanning
+    if (status.running && status.last_probe && status.video_id) {
+      const p = status.last_probe;
+      if (p.video_ts_s != null) {
+        // Update nav bar with probe data
+        if (p.remaining_s != null) {
+          const rem = p.remaining_s;
+          document.getElementById('fn-clock').textContent =
+            `${Math.floor(rem/60)}:${String(Math.floor(rem%60)).padStart(2,'0')}`;
+          document.getElementById('fn-quarter').textContent = `scanning…`;
+        }
+        document.getElementById('fn-ts').textContent = `video ${fmtTs(p.video_ts_s)}`;
+        const clkStr = p.clock_str ? ` ${p.clock_str}` : ' no clock';
+        const txtCnt = (p.overlay_texts || []).length;
+        document.getElementById('fn-info').innerHTML =
+          `<span style="color:var(--t3)">Scanning</span>` +
+          `<strong style="margin-left:4px">${clkStr}</strong>` +
+          (txtCnt ? ` <span style="color:var(--t3);font-size:10px">${txtCnt} texts</span>` : '');
+
+        // Show frame + draw overlay if it's a different frame
+        const imgEl = document.getElementById('frame-img');
+        const targetSrc = `/data/frames/${status.video_id}/${p.video_ts_s.toFixed(1)}.jpg`;
+        if (imgEl.src !== targetSrc || imgEl.style.display === 'none') {
+          const img = document.getElementById('frame-img');
+          const emp = document.getElementById('frame-empty');
+          img.onload = () => {
+            img.style.display = 'block';
+            emp.style.display = 'none';
+            drawDetectionOverlay(p);
+            renderDetectPanel(p);
+          };
+          img.src = targetSrc;
+        } else {
+          // Same frame still showing — update overlay with latest meta
+          drawDetectionOverlay(p);
+          renderDetectPanel(p);
+        }
+      }
+    }
+
     if (!status.running) {
       stopPoll();
-      stopLivePreview();
       document.getElementById('btn-run').disabled = false;
-      if (status.task_error) {
-        setMsg('Sync crashed: ' + status.task_error, 'err');
-        const box = document.getElementById('err-box');
-        const pre = document.getElementById('err-trace');
-        pre.textContent = status.task_traceback || status.task_error;
-        box.style.display = 'block';
-      } else if (status.calibrated) {
-        document.getElementById('err-box').style.display = 'none';
+      if (status.calibrated) {
+        // Reload calibration & PBP
         const rc = await fetch(`/api/sync/${GAME_ID}/calibration`);
         if (rc.ok) { calData = await rc.json(); attachTs(); }
         const rp = await fetch(`/api/sync/${GAME_ID}/pbp_with_ts`);
@@ -564,121 +797,234 @@ async function setVideo() {
   }
 }
 
-// ─── Live frame preview ───────────────────────────────────────────────────────
-let liveTmr    = null;
-let lastLiveTs = null;
+window.addEventListener('load', init);
+window.addEventListener('resize', () => {
+  // Redraw canvas when layout changes
+  const img = document.getElementById('frame-img');
+  if (img && img.style.display !== 'none' && img.src) {
+    const cvs = document.getElementById('frame-canvas');
+    cvs.width  = img.clientWidth;
+    cvs.height = img.clientHeight;
+    // Trigger meta re-fetch if we have a current ts
+    const ts = parseFloat(img.src.split('/').pop());
+    if (!isNaN(ts) && status?.video_id) fetchAndDrawMeta(status.video_id, ts);
+  }
+});
 
-function startLivePreview() {
-  document.getElementById('live-frame-box').style.display = '';
-  document.getElementById('live-dot').className = 'live-dot active';
-  if (liveTmr) return;
-  liveTmr = setInterval(fetchLiveFrame, 800);
-}
-
-function stopLivePreview() {
-  document.getElementById('live-dot').className = 'live-dot';
-  if (liveTmr) { clearInterval(liveTmr); liveTmr = null; }
-}
-
-async function fetchLiveFrame() {
+// ─── Tools status ─────────────────────────────────────────────────────────────
+async function checkTools() {
   try {
-    const r = await fetch(`/api/sync/${GAME_ID}/live_frame`);
+    const r = await fetch('/api/tools_check');
+
+    // 404 = old app.py still running — show restart warning
+    if (r.status === 404) {
+      document.getElementById('tools-bar').innerHTML =
+        `<span style="color:#f9a825;font-size:11px">` +
+        `⚠ app.py was updated — <strong>restart the Flask server</strong> to enable the new features ` +
+        `(Test Frame, Tools Check).</span>`;
+      return;
+    }
     if (!r.ok) return;
-    const d = await r.json();
-    if (!d.frame_url || d.ts_s === lastLiveTs) return;
-    lastLiveTs = d.ts_s;
-    updateLiveFrame(d);
+
+    const tools = await r.json();
+    const map = {
+      'tool-imageio': ['imageio-ffmpeg', tools['imageio_ffmpeg']],
+      'tool-ffmpeg':  ['ffmpeg',         tools['ffmpeg']],
+      'tool-ffprobe': ['ffprobe',        tools['ffprobe']],   // optional
+      'tool-ytdlp':   ['yt-dlp',         tools['yt-dlp']],
+    };
+    for (const [id, [name, ok]] of Object.entries(map)) {
+      const el = document.getElementById(id);
+      if (!el) continue;
+      // ffprobe is optional — show as grey warning, not red error
+      if (id === 'tool-ffprobe' && !ok) {
+        el.textContent = `○ ${name} (optional)`;
+        el.className   = 'tool-chip';
+        el.style.color = 'var(--t3)';
+        el.style.borderColor = 'var(--b3)';
+      } else {
+        el.textContent = ok ? `✓ ${name}` : `✗ ${name}`;
+        el.className   = `tool-chip ${ok ? 'tool-ok' : 'tool-err'}`;
+      }
+    }
+
+    // Show install hint if imageio-ffmpeg missing (it provides the binary)
+    if (!tools['imageio_ffmpeg'] && !tools['ffmpeg']) {
+      document.getElementById('tools-bar').insertAdjacentHTML('beforeend',
+        `<div style="width:100%;margin-top:6px;font-size:10px;color:#e53935">
+          ✗ ffmpeg binary missing. Run in your conda env:<br>
+          <code style="background:#1a0a0a;padding:2px 6px;border-radius:3px;font-size:11px;color:#f9a825">
+            pip install imageio-ffmpeg yt-dlp
+          </code>
+          &nbsp; then restart the server.
+        </div>`);
+    } else if (tools['imageio_ffmpeg'] && tools['ffmpeg_path']) {
+      // Show path tooltip on the imageio chip
+      const el = document.getElementById('tool-imageio');
+      if (el) el.title = tools['ffmpeg_path'];
+    }
+
+    // Disable run button if critical tools missing
+    const canRun = tools['ffmpeg'] && tools['yt-dlp'];
+    if (!canRun) {
+      const btn = document.getElementById('btn-run');
+      if (btn) { btn.disabled = true; btn.title = 'ffmpeg or yt-dlp missing — install them first'; }
+    }
   } catch(e) {}
 }
 
-function updateLiveFrame(d) {
-  const img    = document.getElementById('live-img');
-  const canvas = document.getElementById('live-canvas');
-  const meta   = document.getElementById('live-meta');
-  const tsEl   = document.getElementById('live-ts');
+// ─── Test frame ───────────────────────────────────────────────────────────────
+let testPollTmr = null;
+let lastTestTs  = null;
 
-  // Timestamp label
-  const m = Math.floor(d.ts_s / 60), s = Math.floor(d.ts_s % 60);
-  tsEl.textContent = `${m}:${String(s).padStart(2,'0')}`;
+async function runTestFrame() {
+  const min = parseInt(document.getElementById('test-min').value) || 0;
+  const sec = parseInt(document.getElementById('test-sec').value) || 0;
+  const ts  = min * 60 + sec;
+  lastTestTs = ts;
 
-  // Load frame image
-  const url = d.frame_url + '?t=' + Date.now(); // cache bust
-  img.onload = () => {
-    img.style.display = 'block';
-    drawOverlay(canvas, img, d);
-  };
-  img.onerror = () => { img.style.display = 'none'; };
-  img.src = url;
+  const btn = document.getElementById('btn-test');
+  const res = document.getElementById('test-result');
+  btn.disabled = true;
+  res.style.display = 'block';
+  res.className = 'test-result';
+  res.textContent = `⏳ Extracting frame at ${min}:${String(sec).padStart(2,'0')} (${ts}s)…`;
 
-  // Meta row
-  const status = d.status || 'unknown';
-  const isHit  = status === 'hit' || status === 'score_only';
-  let parts = [];
-  if (d.clock_str)
-    parts.push(`<span class="live-hit">🕒 ${d.clock_str}</span>`);
-  if (d.score_home != null)
-    parts.push(`<span class="live-hit">Score ${d.score_home}:${d.score_away}</span>`);
-  if (!isHit)
-    parts.push(`<span class="live-miss">No overlay detected</span>`);
-  if (d.bar_rect)
-    parts.push(`<span>bar: ${d.bar_rect.style || ''}</span>`);
-  if (d.conf != null && isHit)
-    parts.push(`<span>conf ${(d.conf*100).toFixed(0)}%</span>`);
-  meta.innerHTML = parts.join('<span style="color:var(--b3)"> · </span>');
+  const r = await fetch(`/api/sync/${GAME_ID}/probe_frame`, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ts_s: ts})
+  });
+
+  if (r.status === 404) {
+    res.className = 'test-result err';
+    res.innerHTML = `✗ Endpoint not found — <strong>restart the Flask server</strong> to load the updated app.py.`;
+    btn.disabled = false;
+    return;
+  }
+  if (!r.ok) {
+    const e = await r.json().catch(() => ({}));
+    res.className = 'test-result err';
+    res.textContent = `Error: ${e.error || r.statusText}`;
+    btn.disabled = false;
+    return;
+  }
+
+  // Poll for result
+  if (testPollTmr) clearInterval(testPollTmr);
+  testPollTmr = setInterval(pollTestResult, 1000);
 }
 
-function drawOverlay(canvas, img, d) {
-  // Size canvas to match displayed image
-  const wrap = canvas.parentElement;
-  canvas.width  = wrap.clientWidth;
-  canvas.height = wrap.clientHeight;
+async function pollTestResult() {
+  try {
+    const r = await fetch(`/api/sync/${GAME_ID}/probe_frame/result`);
+    if (!r.ok) return;
+    const body = await r.json();
+    if (body.status === 'running') return;  // still going
 
-  const ctx = canvas.getContext('2d');
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+    clearInterval(testPollTmr);
+    testPollTmr = null;
+    document.getElementById('btn-test').disabled = false;
 
-  if (!d.bar_rect) return;
+    const d   = body.result || {};
+    const res = document.getElementById('test-result');
+    const ts  = d.ts_s ?? lastTestTs ?? 0;
 
-  const br = d.bar_rect;
-  // bar_rect is in PIXEL coords relative to the original extracted frame.
-  // The img is displayed at canvas size with object-fit:contain.
-  // We need to map pixel coords → canvas coords.
+    // ── Always show frame if we have one ──────────────────────────────────
+    if (d.frame_url) {
+      const img = document.getElementById('frame-img');
+      const emp = document.getElementById('frame-empty');
+      img.onload = () => {
+        img.style.display = 'block';
+        emp.style.display = 'none';
+        drawDetectionOverlay(d);
+        renderDetectPanel(d);
+      };
+      img.onerror = () => { /* frame_url exists but file not yet written - unlikely */ };
+      clearCanvas();
+      img.src = d.frame_url + '?t=' + Date.now(); // bust cache
 
-  const naturalW = img.naturalWidth  || 720;
-  const naturalH = img.naturalHeight || 405;
-  const dispW    = canvas.width;
-  const dispH    = canvas.height;
+      document.getElementById('fn-ts').textContent = `video ${fmtTs(ts)} (test)`;
+      if (d.remaining_s != null) {
+        const rem = d.remaining_s;
+        document.getElementById('fn-clock').textContent =
+          `${Math.floor(rem/60)}:${String(Math.floor(rem%60)).padStart(2,'0')}`;
+        document.getElementById('fn-quarter').textContent = 'detected';
+      } else {
+        document.getElementById('fn-clock').textContent = '—';
+        document.getElementById('fn-quarter').textContent = 'no clock';
+      }
+      document.getElementById('fn-info').innerHTML =
+        `<span style="color:var(--t3)">Test frame @ ${fmtTs(ts)}</span>`;
 
-  // object-fit: contain — compute letterbox offsets
-  const scale  = Math.min(dispW / naturalW, dispH / naturalH);
-  const fitW   = naturalW * scale;
-  const fitH   = naturalH * scale;
-  const offX   = (dispW - fitW) / 2;
-  const offY   = (dispH - fitH) / 2;
+      // Show ◀ / ▶ for stepping
+      document.getElementById('btn-test-prev').style.display = '';
+      document.getElementById('btn-test-next').style.display = '';
+    }
 
-  const rx = offX + br.x * scale;
-  const ry = offY + br.y * scale;
-  const rw = br.w * scale;
-  const rh = br.h * scale;
+    // ── Status message ────────────────────────────────────────────────────
+    res.style.display = 'block';
+    if (d.status === 'ok') {
+      const txtList = (d.overlay_texts || []).map(t => `"${t.text}"`).join(', ');
+      res.className = 'test-result ok';
+      res.innerHTML =
+        `✓ Clock: <strong>${d.clock_str}</strong> &nbsp;·&nbsp; ` +
+        `Position: <strong>${d.strip || '—'}</strong> &nbsp;·&nbsp; ` +
+        `Overlay conf: <strong>${Math.round((d.overlay_conf||0)*100)}%</strong><br>` +
+        `Texts: ${txtList || '(none)'}`;
 
-  const isHit = d.status === 'hit' || d.status === 'score_only';
-  ctx.strokeStyle = isHit ? '#4caf50' : '#f44336';
-  ctx.lineWidth   = 2;
-  ctx.shadowColor = isHit ? '#4caf5088' : '#f4433688';
-  ctx.shadowBlur  = 6;
-  ctx.strokeRect(rx, ry, rw, rh);
+    } else if (d.status === 'overlay_only') {
+      const txtList = (d.overlay_texts || []).map(t => `"${t.text}"`).join(', ');
+      res.className = 'test-result warn';
+      res.innerHTML =
+        `⚠ Overlay found at <strong>${d.strip}</strong> (conf ${Math.round((d.overlay_conf||0)*100)}%) ` +
+        `but no game clock in it.<br>` +
+        `Detected texts: ${txtList || '(none)'}<br>` +
+        `<span style="color:var(--t3);font-size:10px">Try a timestamp during active play (not warmup/halftime)</span>`;
 
-  // Label above the box
-  const label = d.clock_str
-    ? `🕒 ${d.clock_str}${d.score_home!=null ? '  '+d.score_home+':'+d.score_away : ''}`
-    : (d.score_home != null ? `${d.score_home} : ${d.score_away}` : 'detected');
+    } else if (d.status === 'frame_only') {
+      res.className = 'test-result warn';
+      res.innerHTML =
+        `⚠ Frame extracted — no scoreboard overlay detected.<br>` +
+        `<span style="color:var(--t3);font-size:10px">The overlay detector looks for dark bands at frame edges. ` +
+        `Try a timestamp during active play.</span>`;
 
-  ctx.shadowBlur  = 0;
-  ctx.font        = `bold ${Math.max(10, rh * 0.6)}px system-ui`;
-  ctx.fillStyle   = isHit ? '#4caf50' : '#f44336';
-  ctx.fillText(label, rx + 3, Math.max(14, ry - 4));
+    } else if (d.status === 'no_detection') {
+      res.className = 'test-result warn';
+      res.innerHTML =
+        `⚠ Frame extracted — no scoreboard overlay detected.<br>` +
+        `<span style="color:var(--t3);font-size:10px">${d.error || 'Try during active gameplay'}</span>`;
+
+    } else {
+      // Hard error — no frame
+      res.className = 'test-result err';
+      res.innerHTML = `✗ ${d.error || 'Unknown error'}`;
+      if ((d.error||'').includes('ffmpeg')) {
+        res.innerHTML += `<br><span style="color:var(--t3);font-size:10px">` +
+          `Install ffmpeg: https://ffmpeg.org/download.html → extract to C:\\ffmpeg → ` +
+          `add C:\\ffmpeg\\bin to system PATH, then restart the server.</span>`;
+      }
+    }
+
+  } catch(e) {
+    clearInterval(testPollTmr);
+    testPollTmr = null;
+    document.getElementById('btn-test').disabled = false;
+    const res = document.getElementById('test-result');
+    res.style.display = 'block';
+    res.className = 'test-result err';
+    res.textContent = `✗ Network error — ${e.message}`;
+  }
 }
 
-window.addEventListener('load', init);
+function testStep(deltaSec) {
+  const min = parseInt(document.getElementById('test-min').value) || 0;
+  const sec = parseInt(document.getElementById('test-sec').value) || 0;
+  const newTs = Math.max(0, min * 60 + sec + deltaSec);
+  document.getElementById('test-min').value = Math.floor(newTs / 60);
+  document.getElementById('test-sec').value = newTs % 60;
+  runTestFrame();
+}
 </script>
 </body>
 </html>

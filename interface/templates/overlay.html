@@ -1,0 +1,981 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Overlay Detection Lab</title>
+<style>
+/* ── Fonts ── */
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500&display=swap');
+
+/* ── Variables ── */
+:root {
+  --bg0:#0a0c0f; --bg1:#10141a; --bg2:#161c24; --bg3:#1e262f;
+  --bg4:#232d38; --b:#2a3540; --b2:#364450;
+  --t1:#e8edf2; --t2:#96a8b5; --t3:#556878;
+  --green:#39d98a; --green2:#1a6645;
+  --blue:#4da6ff;  --blue2:#1a3a5c;
+  --yellow:#f9c846; --yellow2:#5c4400;
+  --red:#ff5252;   --red2:#4d1010;
+  --orange:#ff8c42;
+  --mono:'IBM Plex Mono',monospace;
+  --sans:'IBM Plex Sans',sans-serif;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg0);color:var(--t1);font-family:var(--sans);font-size:13px;overflow:hidden}
+
+/* ── Layout ── */
+#app{display:grid;grid-template-rows:44px 1fr;height:100vh}
+
+/* ── Header ── */
+header{
+  display:flex;align-items:center;gap:12px;padding:0 16px;
+  background:var(--bg1);border-bottom:1px solid var(--b);
+  font-family:var(--mono);
+}
+.logo{font-size:11px;font-weight:600;color:var(--green);letter-spacing:.12em;text-transform:uppercase}
+.logo span{color:var(--t3)}
+.vid-badge{
+  font-size:10px;padding:3px 10px;border-radius:3px;
+  background:var(--bg3);border:1px solid var(--b2);color:var(--t2);
+  font-family:var(--mono);
+}
+nav{display:flex;gap:2px;margin-left:auto}
+.nav-btn{
+  padding:5px 14px;border-radius:3px;border:1px solid transparent;
+  cursor:pointer;font-size:11px;font-family:var(--mono);font-weight:500;
+  background:none;color:var(--t3);transition:.15s;letter-spacing:.04em;
+}
+.nav-btn:hover{color:var(--t1);border-color:var(--b2)}
+.nav-btn.active{background:var(--bg3);border-color:var(--b2);color:var(--t1)}
+
+/* ── Body ── */
+#body{display:grid;grid-template-columns:1fr 340px;overflow:hidden}
+
+/* ── Frame viewer ── */
+#viewer{
+  display:flex;flex-direction:column;
+  background:var(--bg0);border-right:1px solid var(--b);overflow:hidden;
+}
+#frame-wrap{
+  position:relative;flex:1;display:flex;align-items:center;justify-content:center;
+  background:#050709;overflow:hidden;
+}
+#frame-img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+#frame-canvas{
+  position:absolute;top:0;left:0;width:100%;height:100%;
+  pointer-events:none;
+}
+#frame-placeholder{
+  display:flex;flex-direction:column;align-items:center;gap:10px;
+  color:var(--t3);font-family:var(--mono);font-size:11px;
+}
+#frame-placeholder .ph-icon{font-size:32px;opacity:.3}
+
+/* ── Viewer toolbar ── */
+#viewer-bar{
+  display:flex;align-items:center;gap:8px;padding:7px 12px;
+  background:var(--bg2);border-top:1px solid var(--b);
+  flex-shrink:0;
+}
+.vbar-group{display:flex;align-items:center;gap:5px}
+.vbar-label{font-size:10px;color:var(--t3);font-family:var(--mono)}
+.layer-toggle{
+  display:flex;align-items:center;gap:4px;padding:3px 8px;
+  border-radius:3px;border:1px solid var(--b);background:var(--bg3);
+  cursor:pointer;font-size:10px;font-family:var(--mono);
+  color:var(--t3);transition:.15s;user-select:none;
+}
+.layer-toggle.on{border-color:currentColor}
+.layer-toggle.h-lines.on{color:var(--blue)}
+.layer-toggle.v-lines.on{color:var(--orange)}
+.layer-toggle.other-lines.on{color:var(--t3)}
+.layer-toggle.candidates.on{color:var(--yellow)}
+.layer-toggle.best-rect.on{color:var(--green)}
+.layer-toggle.edges.on{color:#aa66ff}
+#ts-display{
+  margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--t3);
+}
+#detect-badge{
+  padding:3px 10px;border-radius:3px;font-family:var(--mono);font-size:10px;
+  background:var(--bg4);border:1px solid var(--b2);color:var(--t3);
+}
+#detect-badge.found{background:rgba(57,217,138,.12);border-color:var(--green2);color:var(--green)}
+#detect-badge.none{background:rgba(255,82,82,.08);border-color:var(--red2);color:var(--red)}
+
+/* ── Right panel ── */
+#panel{
+  display:flex;flex-direction:column;overflow:hidden;
+  background:var(--bg1);
+}
+#tabs{display:flex;border-bottom:1px solid var(--b);flex-shrink:0}
+.tab{
+  flex:1;padding:9px 0;text-align:center;font-family:var(--mono);
+  font-size:10px;cursor:pointer;color:var(--t3);border-bottom:2px solid transparent;
+  letter-spacing:.06em;transition:.15s;
+}
+.tab:hover{color:var(--t1)}
+.tab.active{color:var(--green);border-bottom-color:var(--green)}
+.tab-body{display:none;flex:1;overflow-y:auto;padding:14px}
+.tab-body.active{display:flex;flex-direction:column;gap:12px}
+
+/* ── Controls ── */
+.section{display:flex;flex-direction:column;gap:7px}
+.section-title{
+  font-family:var(--mono);font-size:9px;font-weight:600;
+  color:var(--t3);letter-spacing:.12em;text-transform:uppercase;
+  padding-bottom:5px;border-bottom:1px solid var(--b);
+}
+.row{display:flex;align-items:center;gap:8px}
+.row label{font-size:11px;color:var(--t2);min-width:90px;font-family:var(--mono)}
+input[type=range]{
+  flex:1;height:3px;accent-color:var(--green);cursor:pointer;
+}
+.val{
+  font-family:var(--mono);font-size:10px;color:var(--green);
+  min-width:30px;text-align:right;
+}
+input[type=number],select{
+  background:var(--bg3);border:1px solid var(--b2);color:var(--t1);
+  padding:4px 8px;border-radius:3px;font-family:var(--mono);font-size:11px;width:100%;
+}
+input[type=number]:focus,select:focus{outline:none;border-color:var(--green)}
+
+/* ── Buttons ── */
+.btn{
+  padding:7px 14px;border-radius:3px;border:1px solid;cursor:pointer;
+  font-family:var(--mono);font-size:11px;font-weight:500;
+  transition:.15s;letter-spacing:.04em;
+}
+.btn-primary{background:rgba(57,217,138,.12);border-color:var(--green);color:var(--green)}
+.btn-primary:hover{background:rgba(57,217,138,.22)}
+.btn-primary:disabled{opacity:.35;cursor:not-allowed}
+.btn-secondary{background:var(--bg3);border-color:var(--b2);color:var(--t2)}
+.btn-secondary:hover{color:var(--t1);border-color:var(--t3)}
+.btn-danger{background:rgba(255,82,82,.1);border-color:var(--red);color:var(--red)}
+.btn-danger:hover{background:rgba(255,82,82,.2)}
+.btn-row{display:flex;gap:6px}
+
+/* ── Frame picker ── */
+#frame-list{
+  display:flex;flex-wrap:wrap;gap:4px;max-height:120px;overflow-y:auto;
+}
+.frame-chip{
+  font-family:var(--mono);font-size:9px;padding:3px 7px;border-radius:3px;
+  border:1px solid var(--b);background:var(--bg3);color:var(--t3);
+  cursor:pointer;transition:.12s;
+}
+.frame-chip:hover{border-color:var(--blue);color:var(--blue)}
+.frame-chip.active{border-color:var(--green);color:var(--green);background:rgba(57,217,138,.08)}
+
+/* ── Progress bar ── */
+#scan-progress-wrap{display:none;flex-direction:column;gap:5px}
+#scan-progress-bar{
+  height:3px;background:var(--bg4);border-radius:2px;overflow:hidden;
+}
+#scan-progress-fill{
+  height:100%;background:var(--green);border-radius:2px;
+  transition:width .3s linear;width:0%;
+}
+#scan-msg{font-family:var(--mono);font-size:9px;color:var(--t3)}
+
+/* ── Timeline ── */
+#timeline-wrap{display:none;flex-direction:column;gap:8px}
+#timeline-bar{
+  height:28px;background:var(--bg3);border-radius:3px;position:relative;
+  overflow:hidden;border:1px solid var(--b);
+}
+.tl-seg{
+  position:absolute;top:0;height:100%;opacity:.85;cursor:pointer;
+  transition:.1s;
+}
+.tl-seg:hover{opacity:1;filter:brightness(1.2)}
+.tl-seg.main   {background:var(--green)}
+.tl-seg.intro  {background:var(--blue)}
+.tl-seg.outro  {background:var(--orange)}
+.tl-seg.other  {background:var(--yellow)}
+.tl-seg.none   {background:var(--bg4)}
+.tl-legend{display:flex;gap:10px;flex-wrap:wrap}
+.tl-dot{display:flex;align-items:center;gap:4px;font-family:var(--mono);font-size:9px;color:var(--t3)}
+.tl-dot::before{content:'';width:8px;height:8px;border-radius:2px}
+.tl-dot.main::before  {background:var(--green)}
+.tl-dot.intro::before {background:var(--blue)}
+.tl-dot.outro::before {background:var(--orange)}
+.tl-dot.other::before {background:var(--yellow)}
+.tl-dot.none::before  {background:var(--bg4);border:1px solid var(--b2)}
+
+/* ── Summary cards ── */
+.summary-card{
+  background:var(--bg3);border:1px solid var(--b2);border-radius:4px;padding:10px;
+  display:flex;flex-direction:column;gap:5px;
+}
+.sc-title{font-family:var(--mono);font-size:9px;color:var(--t3);letter-spacing:.1em;text-transform:uppercase}
+.sc-val{font-family:var(--mono);font-size:14px;color:var(--t1);font-weight:600}
+.sc-sub{font-family:var(--mono);font-size:9px;color:var(--t3)}
+.cards-row{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+
+/* ── Segment list ── */
+#segment-list{display:flex;flex-direction:column;gap:4px;max-height:250px;overflow-y:auto}
+.seg-row{
+  display:flex;align-items:center;gap:7px;padding:5px 8px;
+  border-radius:3px;background:var(--bg3);border:1px solid var(--b);
+  cursor:pointer;transition:.12s;
+}
+.seg-row:hover{border-color:var(--b2)}
+.seg-type-dot{width:7px;height:7px;border-radius:1px;flex-shrink:0}
+.seg-type-dot.main  {background:var(--green)}
+.seg-type-dot.intro {background:var(--blue)}
+.seg-type-dot.outro {background:var(--orange)}
+.seg-type-dot.other {background:var(--yellow)}
+.seg-type-dot.none  {background:var(--bg4);border:1px solid var(--b2)}
+.seg-time{font-family:var(--mono);font-size:10px;color:var(--t2)}
+.seg-dur{font-family:var(--mono);font-size:9px;color:var(--t3);margin-left:auto}
+.seg-conf{font-family:var(--mono);font-size:9px;padding:1px 5px;border-radius:2px;border:1px solid}
+.seg-conf.hi{color:var(--green);border-color:var(--green2)}
+.seg-conf.mid{color:var(--yellow);border-color:var(--yellow2)}
+.seg-conf.lo{color:var(--t3);border-color:var(--b)}
+
+/* ── Scrollbar ── */
+::-webkit-scrollbar{width:4px;height:4px}
+::-webkit-scrollbar-track{background:var(--bg2)}
+::-webkit-scrollbar-thumb{background:var(--b2);border-radius:2px}
+
+/* ── Tooltip ── */
+.tip{position:fixed;background:var(--bg4);border:1px solid var(--b2);border-radius:3px;
+  padding:5px 9px;font-family:var(--mono);font-size:9px;color:var(--t1);
+  pointer-events:none;z-index:999;display:none}
+
+/* ── Stat row ── */
+.stat-row{display:flex;align-items:baseline;gap:6px}
+.stat-k{font-family:var(--mono);font-size:10px;color:var(--t3);min-width:100px}
+.stat-v{font-family:var(--mono);font-size:10px;color:var(--t1)}
+
+/* loading spinner */
+.spin{display:inline-block;width:10px;height:10px;border:2px solid var(--b2);
+  border-top-color:var(--green);border-radius:50%;animation:spin .6s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<div id="app">
+
+<!-- ── Header ── -->
+<header>
+  <div class="logo">overlay <span>//</span> detection lab</div>
+  <div class="vid-badge" id="hdr-vid">no video selected</div>
+  <nav>
+    <button class="nav-btn" onclick="window.location='/'">← Main</button>
+  </nav>
+</header>
+
+<!-- ── Body ── -->
+<div id="body">
+
+  <!-- ── Left: Frame Viewer ── -->
+  <div id="viewer">
+    <div id="frame-wrap">
+      <div id="frame-placeholder">
+        <div class="ph-icon">⬛</div>
+        <div>Select a frame to analyse</div>
+      </div>
+      <img id="frame-img" style="display:none" crossorigin="anonymous">
+      <canvas id="frame-canvas"></canvas>
+      <!-- edges overlay canvas -->
+      <canvas id="edges-canvas" style="position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;display:none;opacity:0.55"></canvas>
+    </div>
+    <div id="viewer-bar">
+      <div class="vbar-group">
+        <span class="vbar-label">LAYERS</span>
+        <div class="layer-toggle h-lines on"   id="tog-h"    onclick="toggleLayer(this,'h')">H-lines</div>
+        <div class="layer-toggle v-lines on"   id="tog-v"    onclick="toggleLayer(this,'v')">V-lines</div>
+        <div class="layer-toggle candidates"   id="tog-cand" onclick="toggleLayer(this,'cand')">Candidates</div>
+        <div class="layer-toggle best-rect on" id="tog-best" onclick="toggleLayer(this,'best')">Best</div>
+        <div class="layer-toggle edges"        id="tog-edges" onclick="toggleLayer(this,'edges')">Edges</div>
+      </div>
+      <div id="ts-display">—</div>
+      <div id="detect-badge">—</div>
+    </div>
+  </div>
+
+  <!-- ── Right: Control Panel ── -->
+  <div id="panel">
+    <div id="tabs">
+      <div class="tab active" onclick="switchTab('probe')">PROBE</div>
+      <div class="tab" onclick="switchTab('scan')">SCAN</div>
+      <div class="tab" onclick="switchTab('results')">RESULTS</div>
+    </div>
+
+    <!-- ═══ PROBE TAB ═══ -->
+    <div class="tab-body active" id="tab-probe">
+
+      <!-- Frame picker -->
+      <div class="section">
+        <div class="section-title">Game</div>
+        <div id="game-info" style="font-size:10px;color:var(--t3);font-family:var(--mono)">Loading…</div>
+        <div id="frame-list" style="margin-top:6px"></div>
+        <div class="row" style="gap:4px;margin-top:6px;align-items:center">
+          <input type="number" id="ts-min" placeholder="min" min="0" style="width:52px;text-align:right"
+                 onkeydown="if(event.key==='Enter')loadFrameFromInputs()">
+          <span style="color:var(--t3);font-family:var(--mono);font-size:14px;font-weight:bold">:</span>
+          <input type="number" id="ts-sec" placeholder="ss" min="0" max="59" style="width:44px"
+                 onkeydown="if(event.key==='Enter')loadFrameFromInputs()">
+          <button class="btn btn-secondary" style="flex:1;white-space:nowrap" onclick="loadFrameFromInputs()">▶ Load</button>
+        </div>
+      </div>
+
+      <!-- Hough params -->
+      <div class="section">
+        <div class="section-title">Hough / Canny params</div>
+        <div class="row"><label>Canny lo</label>
+          <input type="range" id="canny_lo" min="5" max="100" value="30" oninput="sliderUpdate(this,'canny_lo_v');rerun()">
+          <span class="val" id="canny_lo_v">30</span></div>
+        <div class="row"><label>Canny hi</label>
+          <input type="range" id="canny_hi" min="20" max="200" value="90" oninput="sliderUpdate(this,'canny_hi_v');rerun()">
+          <span class="val" id="canny_hi_v">90</span></div>
+        <div class="row"><label>Hough thresh</label>
+          <input type="range" id="hough_thresh" min="10" max="150" value="40" oninput="sliderUpdate(this,'hough_thresh_v');rerun()">
+          <span class="val" id="hough_thresh_v">40</span></div>
+        <div class="row"><label>Min line %</label>
+          <input type="range" id="min_line_pct" min="1" max="30" value="6" oninput="sliderUpdate(this,'min_line_pct_v');rerun()">
+          <span class="val" id="min_line_pct_v">6%</span></div>
+        <div class="row"><label>Max gap px</label>
+          <input type="range" id="max_gap" min="1" max="50" value="15" oninput="sliderUpdate(this,'max_gap_v');rerun()">
+          <span class="val" id="max_gap_v">15</span></div>
+        <div class="row"><label>Min score</label>
+          <input type="range" id="min_score" min="5" max="90" value="20" oninput="sliderUpdate(this,'min_score_v');rerun()">
+          <span class="val" id="min_score_v">0.20</span></div>
+        <button class="btn btn-secondary" onclick="resetParams()">Reset defaults</button>
+      </div>
+
+      <!-- Detection result -->
+      <div class="section">
+        <div class="section-title">Detection result</div>
+        <div id="probe-result" style="font-family:var(--mono);font-size:10px;color:var(--t3)">
+          Load a frame to run detection
+        </div>
+      </div>
+    </div><!-- /tab-probe -->
+
+    <!-- ═══ SCAN TAB ═══ -->
+    <div class="tab-body" id="tab-scan">
+      <div class="section">
+        <div class="section-title">Video</div>
+        <div id="scan-game-info" style="font-size:10px;color:var(--t3);font-family:var(--mono)">—</div>
+        <div class="stat-row" style="margin-top:4px"><span class="stat-k">Video ID</span><span class="stat-v" id="scan-vid-id">—</span></div>
+        <div class="stat-row"><span class="stat-k">Duration</span><span class="stat-v" id="scan-dur">—</span></div>
+      </div>
+
+      <div class="section">
+        <div class="section-title">Scan settings</div>
+        <div class="row"><label>Skip (s)</label>
+          <input type="range" id="skip_frames" min="5" max="120" value="30" oninput="sliderUpdate(this,'skip_frames_v')">
+          <span class="val" id="skip_frames_v">30s</span></div>
+        <div class="row"><label>Conf threshold</label>
+          <input type="range" id="conf_thresh" min="10" max="80" value="30" oninput="sliderUpdate(this,'conf_thresh_v')">
+          <span class="val" id="conf_thresh_v">0.30</span></div>
+        <div style="font-size:10px;color:var(--t3);margin-top:2px">
+          Hough params from Probe tab will be used.
+        </div>
+      </div>
+
+      <div id="scan-progress-wrap" class="section">
+        <div class="section-title">Progress</div>
+        <div id="scan-progress-bar"><div id="scan-progress-fill"></div></div>
+        <div id="scan-msg">—</div>
+        <div class="stat-row" id="scan-stats" style="display:none">
+          <span class="stat-k">Frames probed</span><span class="stat-v" id="scan-frames-ct">—</span>
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button class="btn btn-primary" id="btn-scan" onclick="startScan()" style="flex:1">▶ Run Scan</button>
+        <button class="btn btn-danger"  id="btn-cancel" onclick="cancelScan()" style="display:none">■ Cancel</button>
+      </div>
+      <div id="scan-status-msg" style="font-family:var(--mono);font-size:10px;color:var(--t3)"></div>
+    </div><!-- /tab-scan -->
+
+    <!-- ═══ RESULTS TAB ═══ -->
+    <div class="tab-body" id="tab-results">
+      <div id="no-results" style="font-family:var(--mono);font-size:11px;color:var(--t3)">
+        No scan results yet. Run a scan first.
+      </div>
+      <div id="results-body" style="display:none;display:flex;flex-direction:column;gap:12px">
+
+        <!-- Summary cards -->
+        <div class="section">
+          <div class="section-title">Summary</div>
+          <div class="cards-row">
+            <div class="summary-card">
+              <div class="sc-title">Overlay Time</div>
+              <div class="sc-val" id="res-overlay-time">—</div>
+              <div class="sc-sub" id="res-overlay-pct">—</div>
+            </div>
+            <div class="summary-card">
+              <div class="sc-title">Segments</div>
+              <div class="sc-val" id="res-seg-count">—</div>
+              <div class="sc-sub" id="res-seg-types">—</div>
+            </div>
+          </div>
+          <div class="summary-card" id="res-main-card" style="display:none">
+            <div class="sc-title">Main Overlay</div>
+            <div class="sc-val" id="res-main-pos">—</div>
+            <div class="sc-sub" id="res-main-bbox">—</div>
+            <div class="sc-sub" id="res-main-time">—</div>
+          </div>
+        </div>
+
+        <!-- Timeline -->
+        <div class="section" id="timeline-wrap">
+          <div class="section-title">Timeline</div>
+          <div id="timeline-bar"></div>
+          <div class="tl-legend">
+            <div class="tl-dot main">main</div>
+            <div class="tl-dot intro">intro</div>
+            <div class="tl-dot outro">outro</div>
+            <div class="tl-dot other">other</div>
+            <div class="tl-dot none">none</div>
+          </div>
+        </div>
+
+        <!-- Scan meta -->
+        <div class="section">
+          <div class="section-title">Scan info</div>
+          <div class="stat-row"><span class="stat-k">Skip</span><span class="stat-v" id="res-skip">—</span></div>
+          <div class="stat-row"><span class="stat-k">Frames probed</span><span class="stat-v" id="res-probed">—</span></div>
+          <div class="stat-row"><span class="stat-k">Elapsed</span><span class="stat-v" id="res-elapsed">—</span></div>
+        </div>
+
+        <!-- Segment list -->
+        <div class="section">
+          <div class="section-title">Segments</div>
+          <div id="segment-list"></div>
+        </div>
+
+      </div>
+    </div><!-- /tab-results -->
+
+  </div><!-- /panel -->
+</div><!-- /body -->
+</div><!-- /app -->
+
+<!-- Tooltip -->
+<div class="tip" id="tip"></div>
+
+<script>
+const GAME_ID = {{ game_id | tojson }};
+// ── State ──────────────────────────────────────────────────────────────────
+let currentVideoId  = null;
+let currentTs       = null;
+let currentDebug    = null;   // last hough debug result
+let scanPollTimer   = null;
+let scanTaskId      = null;
+let currentTimeline = null;
+
+const layers = { h: true, v: true, cand: false, best: true, edges: false };
+
+// ── Init ──────────────────────────────────────────────────────────────────
+// ── Init ──────────────────────────────────────────────────────────────────
+(async () => {
+  if (!GAME_ID) {
+    document.getElementById('game-info').textContent = 'No game — open via game page button';
+    return;
+  }
+  await loadGame(GAME_ID);
+})();
+
+async function loadGame(gameId) {
+  try {
+    const r = await fetch(`/api/game/${gameId}`);
+    if (!r.ok) { setGameInfo('Game not found: ' + gameId, false); return; }
+    const d = await r.json();
+    const yt = d.youtube || {};
+    currentVideoId = yt.video_id || null;
+
+    const infoEl = document.getElementById('game-info');
+    infoEl.innerHTML =
+      `<b style="color:var(--t1)">${d.home_team || '?'} vs ${d.away_team || '?'}</b>` +
+      `<br><span style="color:var(--t3)">${d.date || ''}</span>` +
+      (currentVideoId
+        ? `<br><span style="color:var(--green)">📹 ${currentVideoId}</span>`
+        : `<br><span style="color:var(--red)">⚠ no video ID</span>`);
+
+    document.getElementById('hdr-vid').textContent = currentVideoId || gameId;
+
+    // Sync scan tab info
+    const sgi = document.getElementById('scan-game-info');
+    if (sgi) sgi.innerHTML = infoEl.innerHTML;
+    const svi = document.getElementById('scan-vid-id');
+    if (svi) svi.textContent = currentVideoId || '—';
+
+    if (!currentVideoId) return;
+    await loadFrameList(gameId);
+    await loadExistingResults(currentVideoId);
+  } catch(e) {
+    document.getElementById('game-info').textContent = 'Error: ' + e.message;
+  }
+}
+
+async function loadFrameList(gameId) {
+  try {
+    const r = await fetch(`/api/overlay/frames/${gameId}`);
+    if (!r.ok) return;
+    const d = await r.json();
+    const fl = document.getElementById('frame-list');
+    fl.innerHTML = '';
+    if (!d.frames || !d.frames.length) {
+      fl.innerHTML = '<span style="font-size:9px;color:var(--t3)">No cached frames — type a time below</span>';
+      return;
+    }
+    d.frames.forEach(f => {
+      const chip = document.createElement('div');
+      chip.className = 'frame-chip';
+      chip.textContent = fmtTs(f.ts_s);
+      chip.title = `t=${f.ts_s}s`;
+      chip.onclick = () => loadExistingFrame(f, chip);
+      fl.appendChild(chip);
+    });
+  } catch(e) { console.error(e); }
+}
+
+// ── Tab switching ─────────────────────────────────────────────────────────
+function switchTab(id) {
+  document.querySelectorAll('.tab').forEach((t,i) => {
+    const ids = ['probe','scan','results'];
+    t.classList.toggle('active', ids[i] === id);
+  });
+  document.querySelectorAll('.tab-body').forEach(b =>
+    b.classList.toggle('active', b.id === 'tab-' + id));
+}
+
+// ── Game selection ────────────────────────────────────────────────────────
+// ── Frame loading ─────────────────────────────────────────────────────────
+function loadExistingFrame(frame, chip) {
+  document.querySelectorAll('.frame-chip').forEach(c => c.classList.remove('active'));
+  if (chip) chip.classList.add('active');
+  currentTs = frame.ts_s;
+  setTsInputs(frame.ts_s);
+  const img = document.getElementById('frame-img');
+  document.getElementById('frame-placeholder').style.display = 'none';
+  img.style.display = 'block';
+  img.src = frame.url + '?t=' + Date.now();
+  img.onload = () => runProbe();
+}
+
+function loadFrameFromInputs() {
+  const m = parseInt(document.getElementById('ts-min').value) || 0;
+  const s = parseInt(document.getElementById('ts-sec').value) || 0;
+  loadFrameAt(m * 60 + s);
+}
+
+function setTsInputs(ts) {
+  document.getElementById('ts-min').value = Math.floor(ts / 60);
+  document.getElementById('ts-sec').value = Math.round(ts % 60);
+  document.getElementById('ts-display').textContent = fmtTs(ts) + '  (' + Math.round(ts) + 's)';
+}
+
+async function loadFrameAt(ts) {
+  if (!currentVideoId || isNaN(ts) || ts < 0) return;
+  currentTs = ts;
+  setTsInputs(ts);
+  document.getElementById('probe-result').innerHTML = '<span class="spin"></span> extracting frame…';
+  try {
+    const r = await fetch(`/api/overlay/extract_frame/${currentVideoId}/${ts}`);
+    if (!r.ok) {
+      let errMsg = `Server error ${r.status}`;
+      try { const e = await r.json(); errMsg = e.error || errMsg; } catch(_) {}
+      document.getElementById('probe-result').textContent = 'Failed: ' + errMsg;
+      return;
+    }
+    const d = await r.json();
+    if (d.url) {
+      const img = document.getElementById('frame-img');
+      document.getElementById('frame-placeholder').style.display = 'none';
+      img.style.display = 'block';
+      img.src = d.url + '?t=' + Date.now();
+      img.onload = () => runProbe();
+      if (GAME_ID) loadFrameList(GAME_ID);
+    } else {
+      document.getElementById('probe-result').textContent = 'Error: ' + (d.error || 'failed');
+    }
+  } catch(e) {
+    document.getElementById('probe-result').textContent = 'Failed: ' + e.message;
+  }
+}
+
+let probeTimer = null;
+function rerun() {
+  clearTimeout(probeTimer);
+  probeTimer = setTimeout(runProbe, 280);
+}
+
+async function runProbe() {
+  if (!currentVideoId || currentTs === null) return;
+  const params = getHoughParams();
+  try {
+    document.getElementById('probe-result').innerHTML = '<span class="spin"></span> detecting…';
+    const r = await fetch(`/api/overlay/hough_debug/${currentVideoId}/${currentTs}`, {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify(params)
+    });
+    if (!r.ok) { document.getElementById('probe-result').textContent = 'Error: ' + r.status; return; }
+    currentDebug = await r.json();
+    renderDebug(currentDebug);
+    drawCanvas(currentDebug);
+  } catch(e) {
+    document.getElementById('probe-result').textContent = String(e);
+  }
+}
+
+function renderDebug(d) {
+  const badge    = document.getElementById('detect-badge');
+  const res      = document.getElementById('probe-result');
+  // best_rect is the full detection result; its .overlays list has each detected box
+  const overlays = (d.best_rect && d.best_rect.overlays) ? d.best_rect.overlays : [];
+  const hlCount  = d.h_lines ? d.h_lines.length : 0;
+  const vlCount  = d.v_lines ? d.v_lines.length : 0;
+  const candCount= d.all_rects ? d.all_rects.length : 0;
+
+  if (overlays.length > 0) {
+    badge.textContent = `✓ ${overlays.length} overlay${overlays.length>1?'s':''}  ${(overlays[0].confidence*100).toFixed(0)}%`;
+    badge.className   = 'found';
+    const colors = ['var(--green)','#f9c846','#ff8c42','#4da6ff'];
+    const boxes = overlays.map((o,i) => {
+      const nb = o.nbbox || [];
+      return `<div style="margin-bottom:5px;padding:4px 7px;background:var(--bg3);border-left:2px solid ${colors[i%4]};border-radius:2px">
+        <div class="stat-row"><span class="stat-k">#${i+1} ${o.position}</span><span class="stat-v">${(o.confidence*100).toFixed(1)}%</span></div>
+        <div class="stat-row"><span class="stat-k">bbox</span><span class="stat-v" style="font-size:9px">${nb.map(v=>v.toFixed(3)).join(', ')}</span></div>
+      </div>`;
+    }).join('');
+    res.innerHTML = boxes +
+      `<div class="stat-row"><span class="stat-k">H-lines</span><span class="stat-v">${hlCount}</span></div>
+       <div class="stat-row"><span class="stat-k">V-lines</span><span class="stat-v">${vlCount}</span></div>
+       <div class="stat-row"><span class="stat-k">Candidates</span><span class="stat-v">${candCount}</span></div>`;
+  } else {
+    badge.textContent = '✗ no overlay';
+    badge.className   = 'none';
+    res.innerHTML =
+      `<div style="color:var(--red);margin-bottom:6px">No overlay detected</div>
+       <div class="stat-row"><span class="stat-k">H-lines</span><span class="stat-v">${hlCount}</span></div>
+       <div class="stat-row"><span class="stat-k">V-lines</span><span class="stat-v">${vlCount}</span></div>
+       <div style="font-size:9px;color:var(--t3);margin-top:6px">Try lowering Canny hi or Hough threshold</div>`;
+  }
+}
+
+// ── Canvas drawing ────────────────────────────────────────────────────────
+function toggleLayer(el, key) {
+  layers[key] = !layers[key];
+  el.classList.toggle('on', layers[key]);
+  if (key === 'edges') {
+    document.getElementById('edges-canvas').style.display = layers.edges ? 'block' : 'none';
+  }
+  if (currentDebug) drawCanvas(currentDebug);
+}
+
+function getImgBounds(img) {
+  const ir = img.naturalWidth / img.naturalHeight;
+  const cr = img.clientWidth  / img.clientHeight;
+  let rw, rh, rx, ry;
+  if (ir > cr) { rw = img.clientWidth; rh = rw / ir; rx = 0; ry = (img.clientHeight - rh) / 2; }
+  else          { rh = img.clientHeight; rw = rh * ir; ry = 0; rx = (img.clientWidth - rw) / 2; }
+  return { x: rx, y: ry, w: rw, h: rh };
+}
+
+function drawCanvas(d) {
+  const img = document.getElementById('frame-img');
+  if (img.style.display === 'none' || !img.complete) return;
+
+  const cvs = document.getElementById('frame-canvas');
+  cvs.width  = img.clientWidth;
+  cvs.height = img.clientHeight;
+  const ctx  = cvs.getContext('2d');
+  ctx.clearRect(0, 0, cvs.width, cvs.height);
+  const b = getImgBounds(img);
+  const iW = d.img_w, iH = d.img_h;
+
+  function toC(px, py) { return [b.x + px/iW * b.w, b.y + py/iH * b.h]; }
+  function lineC(x1,y1,x2,y2,color,lw=1,dash=[]) {
+    const [cx1,cy1]=toC(x1,y1), [cx2,cy2]=toC(x2,y2);
+    ctx.save(); ctx.strokeStyle=color; ctx.lineWidth=lw;
+    ctx.setLineDash(dash); ctx.beginPath(); ctx.moveTo(cx1,cy1); ctx.lineTo(cx2,cy2);
+    ctx.stroke(); ctx.restore();
+  }
+  function rectC(x0,y0,x1,y1,color,lw,dash=[],fill=null,label=null) {
+    const [cx0,cy0]=toC(x0,y0), [cx1,cy1]=toC(x1,y1);
+    ctx.save();
+    if (fill) { ctx.fillStyle=fill; ctx.fillRect(cx0,cy0,cx1-cx0,cy1-cy0); }
+    ctx.strokeStyle=color; ctx.lineWidth=lw; ctx.setLineDash(dash);
+    ctx.strokeRect(cx0,cy0,cx1-cx0,cy1-cy0);
+    if (label) {
+      ctx.font='bold 10px IBM Plex Mono,monospace';
+      ctx.fillStyle=color;
+      ctx.fillText(label, cx0+3, cy0 > 14 ? cy0-3 : cy0+12);
+    }
+    ctx.restore();
+  }
+
+  // Draw edges (as separate canvas, toggled by opacity)
+  if (layers.edges && d.edges_b64) {
+    const ec = document.getElementById('edges-canvas');
+    ec.width  = img.clientWidth;
+    ec.height = img.clientHeight;
+    const ectx = ec.getContext('2d');
+    ectx.clearRect(0,0,ec.width,ec.height);
+    const eimg = new Image();
+    eimg.onload = () => ectx.drawImage(eimg, b.x, b.y, b.w, b.h);
+    eimg.src = d.edges_b64;
+    ec.style.display = 'block';
+  } else {
+    document.getElementById('edges-canvas').style.display = 'none';
+  }
+
+  // H-lines (blue)
+  if (layers.h) d.h_lines.forEach(l =>
+    lineC(l.x1,l.y1,l.x2,l.y2,'rgba(77,166,255,0.7)',1.2));
+
+  // V-lines (orange)
+  if (layers.v) d.v_lines.forEach(l =>
+    lineC(l.x1,l.y1,l.x2,l.y2,'rgba(255,140,66,0.6)',1.2));
+
+  // Candidate rectangles (yellow, dashed)
+  if (layers.cand) d.all_rects.forEach((r,i) => {
+    if (i === 0) return;  // skip best (drawn below)
+    const alpha = Math.max(0.2, 0.55 - i*0.08);
+    rectC(r.x0,r.y0,r.x1,r.y1,
+      `rgba(249,200,70,${alpha})`,1,[4,3],null,
+      `#${i+1} ${(r.score*100).toFixed(0)}%`);
+  });
+
+  // All detected overlays — each colour coded
+  if (layers.best && d.best_rect) {
+    const overlays = d.best_rect.overlays || [];
+    const colors = ['#39d98a','#f9c846','#ff8c42','#4da6ff'];
+    const fills  = ['rgba(57,217,138,0.06)','rgba(249,200,70,0.06)','rgba(255,140,66,0.06)','rgba(77,166,255,0.06)'];
+    overlays.forEach((o, i) => {
+      const [nx,ny,nw,nh] = o.nbbox;
+      const x0=nx*iW, y0=ny*iH, x1=x0+nw*iW, y1=y0+nh*iH;
+      rectC(x0,y0,x1,y1, colors[i%4], 2.5, [], fills[i%4],
+        `#${i+1} ${o.position}  ${(o.confidence*100).toFixed(0)}%`);
+    });
+  }
+}
+
+// ── Scan ──────────────────────────────────────────────────────────────────
+async function startScan() {
+  if (!currentVideoId) { alert('No video — open Overlay Lab from a game with a video ID'); return; }
+  const params = {
+    video_id:      currentVideoId,
+    skip_frames:   +document.getElementById('skip_frames').value,
+    conf_threshold: +document.getElementById('conf_thresh').value / 100,
+    hough_params:  getHoughParams(),
+  };
+  document.getElementById('btn-scan').disabled = true;
+  document.getElementById('btn-cancel').style.display = '';
+  document.getElementById('scan-progress-wrap').style.display = 'flex';
+  document.getElementById('scan-status-msg').textContent = '';
+  setProgress(0, 'Starting scan…');
+
+  try {
+    const r = await fetch('/api/overlay/scan', { method:'POST',
+      headers:{'Content-Type':'application/json'}, body: JSON.stringify(params) });
+    const d = await r.json();
+    if (d.task_id) { scanTaskId = d.task_id; pollScan(); }
+    else           { showScanError(d.message || 'Failed to start'); }
+  } catch(e) { showScanError(String(e)); }
+}
+
+function pollScan() {
+  scanPollTimer = setInterval(async () => {
+    try {
+      const r = await fetch(`/api/overlay/scan_status/${scanTaskId}`);
+      const d = await r.json();
+      setProgress(d.progress || 0, d.message || '…');
+      if (d.status === 'done') {
+        clearInterval(scanPollTimer);
+        onScanDone(d.result);
+      } else if (d.status === 'error') {
+        clearInterval(scanPollTimer);
+        showScanError(d.message);
+      }
+    } catch(e) {}
+  }, 1500);
+}
+
+function onScanDone(result) {
+  document.getElementById('btn-scan').disabled = false;
+  document.getElementById('btn-cancel').style.display = 'none';
+  setProgress(100, `Done — ${result.scan_meta.total_frames_probed} frames`);
+  currentTimeline = result;
+  renderResults(result);
+  switchTab('results');
+}
+
+async function cancelScan() {
+  if (scanTaskId) await fetch(`/api/overlay/scan_cancel/${scanTaskId}`, {method:'POST'});
+  clearInterval(scanPollTimer);
+  document.getElementById('btn-scan').disabled = false;
+  document.getElementById('btn-cancel').style.display = 'none';
+  document.getElementById('scan-status-msg').textContent = 'Cancelled';
+}
+
+function showScanError(msg) {
+  document.getElementById('btn-scan').disabled = false;
+  document.getElementById('btn-cancel').style.display = 'none';
+  document.getElementById('scan-status-msg').textContent = '✗ ' + msg;
+}
+
+function setProgress(pct, msg) {
+  document.getElementById('scan-progress-fill').style.width = pct + '%';
+  document.getElementById('scan-msg').textContent = msg;
+}
+
+// ── Results rendering ─────────────────────────────────────────────────────
+async function loadExistingResults(videoId) {
+  try {
+    const r = await fetch(`/api/overlay/timeline/${videoId}`);
+    if (!r.ok) return;
+    currentTimeline = await r.json();
+    document.getElementById('no-results').style.display = 'none';
+    document.getElementById('results-body').style.display = 'flex';
+    renderResults(currentTimeline);
+  } catch(e) {}
+}
+
+function renderResults(data) {
+  document.getElementById('no-results').style.display = 'none';
+  document.getElementById('results-body').style.display = 'flex';
+
+  const s   = data.summary;
+  const meta= data.scan_meta;
+  const segs= data.segments;
+  const dur = meta.duration_s;
+
+  // Summary cards
+  const overTotal = s.total_overlay_s;
+  document.getElementById('res-overlay-time').textContent = fmtDur(overTotal);
+  document.getElementById('res-overlay-pct').textContent  = `${(overTotal/dur*100).toFixed(1)}% of video`;
+  document.getElementById('res-seg-count').textContent    = segs.length;
+  const typeCounts = {};
+  segs.forEach(sg => typeCounts[sg.type] = (typeCounts[sg.type]||0)+1);
+  document.getElementById('res-seg-types').textContent =
+    Object.entries(typeCounts).map(([k,v])=>`${v} ${k}`).join(' · ');
+
+  if (s.main_overlay) {
+    const m = s.main_overlay;
+    document.getElementById('res-main-card').style.display = '';
+    document.getElementById('res-main-pos').textContent  = m.position || '?';
+    document.getElementById('res-main-bbox').textContent = `bbox: ${(m.nbbox||[]).map(v=>v.toFixed(3)).join(', ')}`;
+    document.getElementById('res-main-time').textContent = `${fmtDur(m.total_screen_time_s)} total  ·  conf ${(m.confidence*100).toFixed(0)}%`;
+  }
+
+  // Scan meta
+  document.getElementById('res-skip').textContent    = `every ${meta.skip_frames}s`;
+  document.getElementById('res-probed').textContent  = meta.total_frames_probed;
+  document.getElementById('res-elapsed').textContent = `${meta.elapsed_s}s`;
+
+  // Timeline bar
+  const tlBar = document.getElementById('timeline-bar');
+  tlBar.innerHTML = '';
+  document.getElementById('timeline-wrap').style.display = 'flex';
+  const colorMap = {main:'var(--green)',intro:'var(--blue)',outro:'var(--orange)',other:'var(--yellow)',none:'var(--bg4)'};
+  segs.forEach(seg => {
+    const div  = document.createElement('div');
+    div.className = `tl-seg ${seg.type}`;
+    const pct  = ((seg.end_ts - seg.start_ts) / dur * 100).toFixed(3);
+    const left = (seg.start_ts / dur * 100).toFixed(3);
+    div.style.left  = left + '%';
+    div.style.width = pct + '%';
+    div.title = `${seg.type.toUpperCase()}  ${fmtTs(seg.start_ts)} → ${fmtTs(seg.end_ts)}  (${fmtDur(seg.duration_s)})`;
+    div.onclick = () => jumpToSegment(seg);
+    tlBar.appendChild(div);
+  });
+
+  // Segment list
+  const list = document.getElementById('segment-list');
+  list.innerHTML = '';
+  segs.forEach(seg => {
+    const row = document.createElement('div');
+    row.className = 'seg-row';
+    const confPct = Math.round((seg.confidence || 0) * 100);
+    const confClass = confPct >= 60 ? 'hi' : confPct >= 35 ? 'mid' : 'lo';
+    // Build multi-zone badges if we have the overlays list
+    const zones = seg.overlays || [];
+    const zoneHtml = zones.length > 1
+      ? zones.map((z,i) => {
+          const zc = Math.round((z.confidence||0)*100);
+          const cls = zc>=60?'hi':zc>=35?'mid':'lo';
+          return `<span class="seg-conf ${cls}" style="margin-left:2px" title="Zone ${i+1}: ${z.position} bbox:${(z.nbbox||[]).map(v=>v.toFixed(3)).join(',')}">Z${i+1} ${zc}%</span>`;
+        }).join('')
+      : (seg.has_overlay ? `<span class="seg-conf ${confClass}">${confPct}%</span>` : '');
+    const zoneCount = zones.length > 1 ? `<span style="font-size:9px;color:var(--yellow);margin-left:4px">${zones.length} zones</span>` : '';
+    row.innerHTML = `
+      <div class="seg-type-dot ${seg.type}"></div>
+      <div class="seg-time">${fmtTs(seg.start_ts)} – ${fmtTs(seg.end_ts)}</div>
+      ${zoneHtml}${zoneCount}
+      <div class="seg-dur">${fmtDur(seg.duration_s)}</div>
+    `;
+    if (seg.has_overlay) {
+      row.onclick = () => jumpToSegment(seg);
+      const zonesTitle = zones.length
+        ? zones.map((z,i)=>`Z${i+1}:${z.position}[${(z.nbbox||[]).map(v=>v.toFixed(3)).join(',')}]`).join('  ')
+        : `${seg.position||''}  bbox:${(seg.nbbox||[]).map(v=>v.toFixed(3)).join(', ')}`;
+      row.title = zonesTitle;
+    }
+    list.appendChild(row);
+  });
+}
+
+function jumpToSegment(seg) {
+  const mid = (seg.start_ts + (seg.end_ts||seg.start_ts)) / 2;
+  setTsInputs(mid);
+  switchTab('probe');
+  loadFrameAt(Math.round(mid));
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────
+function getHoughParams() {
+  return {
+    canny_lo:     +document.getElementById('canny_lo').value,
+    canny_hi:     +document.getElementById('canny_hi').value,
+    hough_thresh: +document.getElementById('hough_thresh').value,
+    min_line_pct: +document.getElementById('min_line_pct').value / 100,
+    max_gap:      +document.getElementById('max_gap').value,
+    min_score:    +document.getElementById('min_score').value / 100,
+  };
+}
+
+function sliderUpdate(el, valId) {
+  const v = +el.value;
+  let disp = String(v);
+  if (el.id === 'min_line_pct') disp = v + '%';
+  if (el.id === 'min_score')    disp = (v/100).toFixed(2);
+  if (el.id === 'skip_frames')  disp = v + 's';
+  if (el.id === 'conf_thresh')  disp = (v/100).toFixed(2);
+  document.getElementById(valId).textContent = disp;
+}
+
+function resetParams() {
+  const defs = {canny_lo:30,canny_hi:90,hough_thresh:40,min_line_pct:6,max_gap:15,min_score:20};
+  Object.entries(defs).forEach(([k,v]) => {
+    const el = document.getElementById(k);
+    if (el) { el.value = v; el.dispatchEvent(new Event('input')); }
+  });
+  rerun();
+}
+
+function fmtTs(s) {
+  const m = Math.floor(s/60), ss = Math.round(s%60);
+  return `${m}:${String(ss).padStart(2,'0')}`;
+}
+function fmtDur(s) {
+  if (!s) return '0s';
+  if (s < 60) return `${Math.round(s)}s`;
+  if (s < 3600) return `${Math.floor(s/60)}m ${Math.round(s%60)}s`;
+  return `${Math.floor(s/3600)}h ${Math.floor((s%3600)/60)}m`;
+}
+
+// Resize canvas on window resize
+window.addEventListener('resize', () => { if(currentDebug) drawCanvas(currentDebug); });
+</script>
+</body>
+</html>

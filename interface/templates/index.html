@@ -684,6 +684,7 @@ function renderGame(d) {
       <div class="gh-actions">
         <button class="btn" onclick="fetchGame('${d.game_id}')">↻ re-fetch</button>
         ${yt.video_id ? `<a href="/sync/${d.game_id}" class="btn" style="text-decoration:none" target="_blank">▶ Sync Viewer</a>` : ''}
+        ${yt.video_id ? `<a href="/overlay/${d.game_id}" class="btn" style="text-decoration:none;border-color:#39d98a;color:#39d98a" target="_blank">⬛ Overlay Lab</a>` : ''}
       </div>
     </div>
 
