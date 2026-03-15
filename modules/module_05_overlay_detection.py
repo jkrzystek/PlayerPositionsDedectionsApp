@@ -31,9 +31,17 @@ BASE_DIR  = Path(__file__).resolve().parent.parent
 CACHE_DIR = BASE_DIR / "data" / "cache"
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
-FRAME_W = 1280   # extraction width
+# ── Video loader — all ffmpeg/yt-dlp/frame I/O from module_06 ───────────────
+from module_06_video_loader import (
+    find_tool                 as _find_tool,
+    ytdlp_cmd                 as _ytdlp_cmd,
+    get_stream_url,
+    get_video_duration,
+    extract_frame_array       as _extract_frame_to_array,
+    WIDTH_MEDIUM              as FRAME_W,
+)
 
-# ── Helpers ───────────────────────────────────────────────────────────────────
+# ── Helpers ─────────────────────────────────────────────────────────────────
 
 def _sanitize(obj):
     """Recursively convert numpy scalars/arrays to plain Python."""
@@ -46,38 +54,6 @@ def _sanitize(obj):
     if hasattr(obj, 'tolist'):
         return obj.tolist()
     return obj
-
-
-def _find_tool(name: str) -> list:
-    py = Path(sys.executable)
-    candidates: list[Path] = []
-    if name in ("ffmpeg", "ffprobe"):
-        try:
-            import imageio_ffmpeg
-            ffmpeg_exe = Path(imageio_ffmpeg.get_ffmpeg_exe())
-            candidates.append(ffmpeg_exe if name == "ffmpeg"
-                               else ffmpeg_exe.parent / "ffprobe.exe")
-        except Exception:
-            pass
-    for folder in [py.parent, py.parent / "Scripts", py.parent / "bin"]:
-        candidates += [folder / name, folder / f"{name}.exe"]
-    import shutil
-    which = shutil.which(name)
-    if which:
-        return [which]
-    for c in candidates:
-        if c.exists():
-            return [str(c)]
-    return [name]
-
-
-def _ytdlp_cmd():
-    py = Path(sys.executable)
-    for c in [py.parent/"yt-dlp.exe", py.parent/"yt-dlp",
-              py.parent/"Scripts"/"yt-dlp.exe", py.parent/"Scripts"/"yt-dlp"]:
-        if c.exists():
-            return [str(c)]
-    return [sys.executable, "-m", "yt_dlp"]
 
 
 # ── Hough debug (for UI visualizer) ──────────────────────────────────────────
@@ -242,7 +218,7 @@ def detect_overlay_region(img_bgr: np.ndarray,
         crop = img_bgr[int(y0):int(y1), int(x0):int(x1)]
         if crop.size < 100:
             return 0.0
-        cx0i, cx1i = max(0, bw//4), min(int(bw), 3*int(bw)//4)
+        cx0i, cx1i = max(0, int(bw)//4), min(int(bw), 3*int(bw)//4)  # bw is float — int() required before //
         strip = crop[:, cx0i:cx1i]
         if strip.size == 0:
             return 0.0
@@ -373,41 +349,6 @@ def _overlays_match(a: Optional[dict], b: Optional[dict],
     return True
 
 
-def _extract_frame_to_array(stream_url: str, ts_s: float,
-                             timeout: int = 20) -> Optional[np.ndarray]:
-    """Extract a single frame at ts_s directly into a numpy array (no file saved)."""
-    import subprocess, cv2
-    cmd = _find_tool("ffmpeg") + [
-        "-y", "-ss", f"{ts_s:.2f}", "-i", stream_url,
-        "-frames:v", "1",
-        "-vf", f"scale={FRAME_W}:-1",
-        "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1",
-    ]
-    try:
-        r = subprocess.run(cmd, capture_output=True, timeout=timeout)
-        if r.returncode != 0 or not r.stdout:
-            return None
-        arr = np.frombuffer(r.stdout, dtype=np.uint8)
-        img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-        return img
-    except Exception:
-        return None
-
-
-def get_stream_url(video_id: str, quality: str = "best[height<=720]") -> Optional[str]:
-    """Get a direct streamable URL (reused from module_04 pattern)."""
-    import subprocess
-    url = f"https://www.youtube.com/watch?v={video_id}"
-    cmd = _ytdlp_cmd() + ["--no-warnings", "-g", "-f", quality, url]
-    try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
-        if r.returncode == 0:
-            urls = [u.strip() for u in r.stdout.strip().splitlines() if u.strip()]
-            return urls[0] if urls else None
-    except Exception as e:
-        print(f"[Overlay] yt-dlp failed: {e}")
-    return None
-
 
 def scan_video_overlays(
     video_id: str,
@@ -492,15 +433,9 @@ def scan_video_overlays(
                 'start_ts':    round(ts, 1),
                 'end_ts':      None,
                 'duration_s':  None,
-                # All detected overlay zones (list, supports multiple zones)
-                'overlays':    [{'nbbox': list(o['nbbox']), 'position': o['position'],
-                                 'confidence': o['confidence']}
-                                for o in (det.get('overlays', []) if det else [])],
-                # Best/primary overlay (backwards-compat)
                 'nbbox':       list(det['nbbox']) if det else None,
                 'position':    det['position'] if det else None,
                 'confidence':  det['confidence'] if det else 0.0,
-                'zone_count':  det.get('count', 0) if det else 0,
                 'has_overlay': det is not None,
                 'frame_count': 1,
             }

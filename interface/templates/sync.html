@@ -83,10 +83,23 @@ body{background:var(--bg);color:var(--t);font-family:system-ui,sans-serif;font-s
 .override-box{margin-top:18px;border-top:1px solid var(--b);padding-top:14px}
 .ov-label{font-size:11px;color:var(--t3);margin-bottom:6px}
 .ov-row{display:flex;gap:6px}
-input.ov-in{flex:1;background:var(--bg3);border:1px solid var(--b2);color:var(--t);padding:6px 9px;border-radius:3px;font-size:11px;outline:none}
-input.ov-in:focus{border-color:var(--b3)}
-/* tools banner */
-.tools-bar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;padding:8px 10px;background:var(--bg3);border-radius:4px;border:1px solid var(--b)}
+input.ov-in, select.ov-in{flex:1;background:var(--bg3);border:1px solid var(--b2);color:var(--t);padding:6px 9px;border-radius:3px;font-size:11px;outline:none}
+input.ov-in:focus, select.ov-in:focus{border-color:var(--b3)}
+/* zones required panel */
+.zones-req{display:none;position:absolute;inset:0;background:rgba(10,10,10,.82);backdrop-filter:blur(3px);z-index:20;align-items:center;justify-content:center}
+.zones-req.show{display:flex}
+.zr-card{background:var(--bg2);border:1px solid var(--b2);border-radius:6px;padding:28px 28px 22px;max-width:380px;width:90%;display:flex;flex-direction:column;gap:16px}
+.zr-icon{font-size:28px;line-height:1}
+.zr-title{font-size:15px;font-weight:700;color:var(--t)}
+.zr-body{font-size:12px;color:var(--t2);line-height:1.7}
+.zr-team{font-size:11px;font-family:monospace;color:var(--yellow);background:#2a2000;border:1px solid #443000;border-radius:3px;padding:4px 8px;word-break:break-all}
+.zr-steps{font-size:11px;color:var(--t3);line-height:1.9;list-style:none;padding:0}
+.zr-steps li::before{content:'→ ';color:var(--blue)}
+.zr-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+.zr-btn-overlay{flex:1;padding:9px 14px;border-radius:3px;border:1px solid var(--blue);background:rgba(30,136,229,.12);color:#64b5f6;font-size:12px;font-weight:600;cursor:pointer;text-align:center;transition:all .12s}
+.zr-btn-overlay:hover{background:rgba(30,136,229,.24)}
+.zr-btn-main{padding:9px 14px;border-radius:3px;border:1px solid var(--b2);background:var(--bg3);color:var(--t3);font-size:12px;cursor:pointer;transition:all .12s}
+.zr-btn-main:hover{color:var(--t);border-color:var(--b3)}
 .tool-chip{font-size:10px;padding:2px 7px;border-radius:8px;border:1px solid}
 .tool-ok{color:#4caf50;border-color:#4caf50;background:#0a1f0a}
 .tool-err{color:#e53935;border-color:#e53935;background:#1f0a0a}
@@ -112,6 +125,33 @@ input.ov-in:focus{border-color:var(--b3)}
 </div>
 
 <div class="layout">
+
+  <!-- Zones-required overlay — shown when sync starts but no zones are configured -->
+  <div class="zones-req" id="zones-req-panel">
+    <div class="zr-card">
+      <div class="zr-icon">🎯</div>
+      <div>
+        <div class="zr-title">Scoreboard zones not configured</div>
+        <div class="zr-body" style="margin-top:6px">
+          Sync reads the game clock by cropping exact pixel regions from each frame.
+          No zones are saved yet for <strong id="zr-team-name">this team</strong>.
+        </div>
+      </div>
+      <div id="zr-file" class="zr-team" style="display:none"></div>
+      <ul class="zr-steps">
+        <li>Open <strong>Overlay Detection</strong></li>
+        <li>Load a frame from active play</li>
+        <li>Draw the <strong>TIME</strong> and <strong>QUARTER</strong> boxes</li>
+        <li>Click <strong>Save Zones</strong>, then come back here</li>
+      </ul>
+      <div class="zr-btns">
+        <button class="zr-btn-overlay" id="zr-btn-overlay" onclick="goToOverlay()">
+          🎯 Open Zone Editor
+        </button>
+        <button class="zr-btn-main" onclick="window.location.href='/'">← Main</button>
+      </div>
+    </div>
+  </div>
 
   <!-- LEFT: Frame viewer -->
   <div class="frame-panel">
@@ -177,48 +217,207 @@ input.ov-in:focus{border-color:var(--b3)}
         <span class="tool-chip" id="tool-ffmpeg">ffmpeg …</span>
         <span class="tool-chip" id="tool-ffprobe" title="optional — ffmpeg covers this role">ffprobe …</span>
         <span class="tool-chip" id="tool-ytdlp">yt-dlp …</span>
+        <span class="tool-chip" id="tool-ocr" style="cursor:pointer" title="Click to reload OCR check" onclick="checkTools()">OCR …</span>
+        <button class="btn sm" id="btn-ocr-reset" onclick="resetOcr()" title="Reset OCR engine — use after InvalidArgument / var_list error" style="font-size:9px;padding:2px 7px;margin-left:2px">↺ Reset OCR</button>
       </div>
+      <div id="ocr-warn-box" style="display:none;margin-top:8px;padding:8px 10px;background:#1f0a00;border:1px solid #6d2f00;border-radius:4px;font-size:11px;color:#ff8a65;line-height:1.7"></div>
 
       <div class="ph-list">
         <div class="ph-item">
           <div class="ph-dot" id="pd1">1</div>
           <div>
-            <div class="ph-name">Find game area</div>
-            <div class="ph-desc" id="dd1">Probe ~10 timestamps to locate the game clock. Handles 30–60 min pre-game warmup.</div>
+            <div class="ph-name">Live zone scan</div>
+            <div class="ph-desc" id="dd1">Probe ~15 timestamps across the full video to find where OCR works. Maps pre-game, halftime, and ads automatically.</div>
           </div>
         </div>
         <div class="ph-item">
           <div class="ph-dot" id="pd2">2</div>
           <div>
-            <div class="ph-name">Quarter starts</div>
-            <div class="ph-desc" id="dd2">Binary-search to pinpoint each quarter start to ±15s. ~40 extractions.</div>
+            <div class="ph-name">PBP anchor pinning</div>
+            <div class="ph-desc" id="dd2">Use known PBP events (e.g. "Q2 clock 4:32") to binary-search for exact matching video timestamps. ~30 frames.</div>
           </div>
         </div>
         <div class="ph-item">
           <div class="ph-dot" id="pd3">3</div>
           <div>
-            <div class="ph-name">PBP precision</div>
-            <div class="ph-desc" id="dd3">For each scoring event, sample 5 frames around expected timestamp. Rolling median refinement.</div>
+            <div class="ph-name">Quarter boundaries</div>
+            <div class="ph-desc" id="dd3">Binary-search from each anchor backward to find the exact moment each quarter started. ~20 frames.</div>
           </div>
         </div>
         <div class="ph-item">
           <div class="ph-dot" id="pd4">4</div>
           <div>
-            <div class="ph-name">Calibrate <span class="rms" id="rms-badge"></span></div>
-            <div class="ph-desc">Final per-quarter offsets with RMS accuracy report.</div>
+            <div class="ph-name">Dual-frame scan <span id="scan-progress-inline" style="color:var(--t3);font-weight:400"></span></div>
+            <div class="ph-desc" id="dd4">For each probe point, extract 2 frames Δ seconds apart. Clock delta ≈ Δ → running. Delta ≈ 0 → stopped. Uncertain frames retried with backup frames.</div>
+          </div>
+        </div>
+        <div class="ph-item">
+          <div class="ph-dot" id="pd5">5</div>
+          <div>
+            <div class="ph-name">Assembly</div>
+            <div class="ph-desc" id="dd5">Fill gaps, classify dead zones, build play segments and stop events.</div>
           </div>
         </div>
       </div>
 
-      <div class="prog-wrap" id="prog-wrap">
-        <div class="prog-fill" id="prog-fill"></div>
+      <!-- Status dashboard — shown while running and after complete -->
+      <div id="status-dash" style="display:none;margin-top:12px;background:var(--bg2);border:1px solid var(--b);border-radius:4px;overflow:hidden">
+
+        <!-- Top bar: phase label + ETA -->
+        <div id="dash-header" style="padding:7px 12px;background:var(--bg3);border-bottom:1px solid var(--b);display:flex;align-items:center;gap:8px">
+          <span id="dash-phase-label" style="font-size:11px;font-weight:700;color:var(--t)">—</span>
+          <span id="dash-alive" style="font-size:10px;color:var(--t3);margin-left:auto"></span>
+        </div>
+
+        <!-- Progress bar -->
+        <div style="height:5px;background:var(--b2)">
+          <div id="prog-fill" style="height:100%;width:0;transition:width .5s;background:#ffa726"></div>
+        </div>
+
+        <!-- Stats row -->
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);padding:8px 12px;gap:4px;border-bottom:1px solid var(--b)">
+          <div>
+            <div id="dash-label-quarter" style="font-size:9px;color:var(--t3);text-transform:uppercase;letter-spacing:.5px">Phase</div>
+            <div id="dash-quarter" style="font-size:14px;font-weight:700;color:var(--t);font-variant-numeric:tabular-nums">—</div>
+          </div>
+          <div>
+            <div id="dash-label-frames" style="font-size:9px;color:var(--t3);text-transform:uppercase;letter-spacing:.5px">Frames</div>
+            <div id="dash-frames" style="font-size:14px;font-weight:700;color:var(--t);font-variant-numeric:tabular-nums">—</div>
+          </div>
+          <div>
+            <div style="font-size:9px;color:var(--t3);text-transform:uppercase;letter-spacing:.5px">Elapsed</div>
+            <div id="dash-elapsed" style="font-size:14px;font-weight:700;color:var(--t);font-variant-numeric:tabular-nums">—</div>
+          </div>
+          <div>
+            <div style="font-size:9px;color:var(--t3);text-transform:uppercase;letter-spacing:.5px">ETA</div>
+            <div id="dash-eta" style="font-size:14px;font-weight:700;color:var(--yellow);font-variant-numeric:tabular-nums">—</div>
+          </div>
+        </div>
+
+        <!-- Current action -->
+        <div style="padding:7px 12px;border-bottom:1px solid var(--b);display:flex;align-items:center;gap:6px">
+          <span id="dash-spinner" style="display:none;font-size:11px;animation:spin 1s linear infinite">⟳</span>
+          <span id="dash-msg" style="font-size:11px;color:var(--t2);font-family:monospace"></span>
+        </div>
+
+        <!-- Scan log -->
+        <div id="scan-log-wrap" style="display:none;max-height:140px;overflow-y:auto">
+          <div id="scan-log-body" style="padding:4px 12px;font-family:monospace;font-size:10px;line-height:1.8"></div>
+        </div>
+
+        <!-- Per-quarter grid — shows during phase3 & phase4 -->
+        <div id="q-grid-panel" style="display:none;padding:6px 12px;border-top:1px solid var(--b);background:var(--bg2)">
+          <div style="font-size:9px;color:var(--t3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:5px">Quarter status</div>
+          <div id="q-grid" style="display:grid;grid-template-columns:repeat(4,1fr);gap:5px"></div>
+        </div>
+
+        <!-- Live OCR hit feed — visible during all active phases -->
+        <div id="ocr-feed-panel" style="display:none;padding:6px 12px;border-top:1px solid var(--b);background:var(--bg2)">
+          <div style="font-size:9px;color:var(--t3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px;display:flex;align-items:center;gap:6px">
+            Last OCR reads
+            <span id="ocr-hit-rate" style="font-size:9px;padding:1px 5px;border-radius:8px;border:1px solid var(--b3);color:var(--t3);margin-left:auto"></span>
+          </div>
+          <div id="ocr-feed-body" style="font-family:monospace;font-size:10px;line-height:1.9;color:var(--t2)"></div>
+        </div>
+
+        <!-- Phase 2 clock readings panel (legacy, kept for last_clocks) -->
+        <div id="clocks-panel" style="display:none;padding:6px 12px;border-top:1px solid var(--b);background:var(--bg2)">
+          <div style="font-size:9px;color:var(--t3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Phase 2 anchor search</div>
+          <div id="clocks-body" style="font-family:monospace;font-size:10px;line-height:1.9;color:var(--t2)"></div>
+        </div>
+
       </div>
       <div class="st-msg" id="st-msg"></div>
+      <style>@keyframes spin{to{transform:rotate(360deg)}}</style>
+
+      <!-- Timeline — shown after sync complete -->
+      <div id="timeline-wrap" style="display:none;margin-top:16px">
+        <div style="font-size:10px;font-weight:700;color:var(--t3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">Play Timeline</div>
+        <div id="timeline-quarters" style="display:flex;flex-direction:column;gap:6px"></div>
+        <div style="display:flex;gap:12px;margin-top:6px;font-size:10px;color:var(--t3)">
+          <span><span style="display:inline-block;width:10px;height:10px;background:#4caf50;border-radius:2px;vertical-align:middle;margin-right:3px"></span>Clock running</span>
+          <span><span style="display:inline-block;width:10px;height:10px;background:#e53935;border-radius:2px;vertical-align:middle;margin-right:3px"></span>Stopped</span>
+          <span><span style="display:inline-block;width:10px;height:10px;background:var(--b2);border-radius:2px;vertical-align:middle;margin-right:3px"></span>No data</span>
+        </div>
+      </div>
 
       <div class="btn-row">
         <button class="btn primary" id="btn-run" onclick="startSync(false)">▶ Run Sync</button>
         <button class="btn" id="btn-rerun" onclick="startSync(true)" style="display:none">↻ Re-run</button>
         <button class="btn" id="btn-pbp" onclick="showPBP()" style="display:none">View PBP →</button>
+      </div>
+
+      <!-- Settings -->
+      <div class="override-box" id="settings-box">
+        <div class="ov-label" style="display:flex;align-items:center;gap:6px;cursor:pointer" onclick="toggleSettings()">
+          ⚙ Scan Settings <span id="settings-arrow" style="font-size:9px;color:var(--t3)">▼ show</span>
+        </div>
+        <div id="settings-body" style="display:none;margin-top:10px">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
+            <div>
+              <div class="ov-label">Scan step (seconds)</div>
+              <input class="ov-in" id="set-scan-step" type="number" value="15" min="5" max="60" step="5" title="Seconds between dual-frame probes. Lower = more accurate, slower.">
+            </div>
+            <div>
+              <div class="ov-label">Frame delta Δ (seconds)</div>
+              <input class="ov-in" id="set-delta-s" type="number" value="5" min="2" max="15" step="1" title="Seconds between paired frames. Clock diff ≈ Δ means running.">
+            </div>
+            <div>
+              <div class="ov-label">OCR workers (parallel)</div>
+              <input class="ov-in" id="set-workers" type="number" value="8" min="1" max="16" step="1" title="Parallel ffmpeg processes for stream-based frame extraction.">
+            </div>
+            <div>
+              <div class="ov-label">Phase 1 probes</div>
+              <input class="ov-in" id="set-live-probes" type="number" value="15" min="8" max="30" step="1" title="Frames to scan for live game windows.">
+            </div>
+          </div>
+
+          <!-- Phase 2 chunk buffer settings -->
+          <div style="border-top:1px solid var(--b);padding-top:10px;margin-bottom:10px">
+            <div style="font-size:10px;font-weight:700;color:var(--t3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px">
+              Chunk Buffer (Phases 2–4)
+              <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--t3)"> — downloads video clips instead of random seeking</span>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+              <div>
+                <div class="ov-label">Chunk size (seconds)</div>
+                <input class="ov-in" id="set-chunk-dur" type="number" value="60" min="15" max="300" step="15"
+                  title="Seconds of video per downloaded chunk.&#10;30s = tight binary search&#10;60s = default&#10;120s = dense scan">
+              </div>
+              <div>
+                <div class="ov-label">Download workers</div>
+                <input class="ov-in" id="set-dl-workers" type="number" value="4" min="1" max="8" step="1"
+                  title="Parallel yt-dlp download processes.&#10;4 = default&#10;8 = faster on fast internet">
+              </div>
+              <div>
+                <div class="ov-label">OCR resolution</div>
+                <select class="ov-in" id="set-ocr-quality" title="Resolution used for chunk downloads. Video-only (no audio). 720p = best OCR accuracy. 480p = ~35% faster download, still reliable. 360p = fastest but may blur small clock text.">
+                  <option value="720" selected>720p — best OCR accuracy (default)</option>
+                  <option value="480">480p — faster download, still good</option>
+                  <option value="360">360p — fastest, may blur small text</option>
+                </select>
+              </div>
+            </div>
+            <div style="margin-top:6px;font-size:10px;color:var(--t3);line-height:1.6" id="chunk-hint">
+              60s chunk + 4 workers ≈ 30MB/chunk, 4 parallel DL → phase 2 ~25–35s
+            </div>
+          </div>
+
+          <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:8px">
+            <label style="font-size:11px;color:var(--t2);display:flex;align-items:center;gap:4px;cursor:pointer">
+              <input type="checkbox" id="set-use-pbp" checked> Use PBP anchors
+            </label>
+            <label style="font-size:11px;color:var(--t2);display:flex;align-items:center;gap:4px;cursor:pointer">
+              <input type="checkbox" id="set-force-p1"> Re-run Phase 1 (live zones)
+            </label>
+            <label style="font-size:11px;color:var(--t2);display:flex;align-items:center;gap:4px;cursor:pointer">
+              <input type="checkbox" id="set-force-p2"> Re-run Phase 2+3 (quarters)
+            </label>
+          </div>
+          <div style="margin-top:4px;font-size:10px;color:var(--t3);line-height:1.6">
+            <strong>Scan step 15s</strong> ≈ 5–7min total · <strong>10s</strong> ≈ 8–10min · <strong>5s</strong> ≈ 15–20min<br>
+            Check "Re-run" boxes if Phase 1/2 used wrong cached results from a previous run.</div>
+        </div>
       </div>
 
       <div class="override-box">
@@ -246,7 +445,29 @@ input.ov-in:focus{border-color:var(--b3)}
         </div>
         <div class="test-result" id="test-result"></div>
       </div>
+
+      <!-- ── Pipeline diagnostic ──────────────────────────────────────── -->
+      <div class="test-box" id="pipeline-box">
+        <div class="ov-label" style="display:flex;align-items:center;gap:6px">
+          🔬 Pipeline diagnostic
+          <span style="font-size:10px;color:var(--t3);font-weight:400">
+            — tests every layer: stream URL → chunk download → OCR
+          </span>
+        </div>
+        <div style="margin-top:8px;font-size:10px;color:var(--t3);line-height:1.7;margin-bottom:8px">
+          Run this when test-frame finds clocks but sync phases 3/4 return nothing.
+          The two paths are completely different — this is the only tool that tests both.
+        </div>
+        <div class="test-row">
+          <button class="btn primary" id="btn-pipeline" onclick="runPipeline()">▶ Run Pipeline Check</button>
+          <span id="pipeline-spinner" style="display:none;font-size:13px;animation:spin 1s linear infinite;margin-left:6px">⟳</span>
+        </div>
+        <div id="pipeline-result" style="display:none;margin-top:10px"></div>
+      </div>
     </div>
+
+  </div>
+</div>
 
   </div>
 </div>
@@ -262,7 +483,15 @@ let pollTmr   = null;
 
 // ─── Init ─────────────────────────────────────────────────────────────────────
 async function init() {
-  checkTools();  // Show tool status immediately
+  checkTools();
+  checkOcrStatus();
+  updateChunkHint();
+
+  // Live chunk hint — updates as user changes values
+  ['set-chunk-dur', 'set-dl-workers', 'set-ocr-quality'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('input', updateChunkHint);
+  });
 
   // Load PBP
   try {
@@ -278,6 +507,37 @@ async function init() {
   await refreshStatus();
 }
 
+// Fast OCR chip refresh — no model load, just reads cached state
+async function checkOcrStatus() {
+  try {
+    const r = await fetch('/api/ocr_status');
+    if (!r.ok) return;
+    const ocr = await r.json();
+    renderOcrChip(ocr);
+  } catch(e) {}
+}
+
+async function resetOcr() {
+  const btn = document.getElementById('btn-ocr-reset');
+  if (btn) { btn.disabled = true; btn.textContent = '↺ Resetting…'; }
+  try {
+    const r = await fetch('/api/ocr_reset', { method: 'POST' });
+    const body = await r.json().catch(() => ({}));
+    if (r.ok) {
+      setMsg('OCR engine reset — will reinitialise on next run', 'ok');
+      // Also clear the chip to show it's unloaded
+      const chip = document.getElementById('tool-ocr');
+      if (chip) { chip.className = 'tool-chip'; chip.textContent = 'OCR (reset)'; }
+    } else {
+      setMsg('OCR reset failed: ' + (body.message || r.statusText), 'err');
+    }
+  } catch(e) {
+    setMsg('OCR reset error: ' + e.message, 'err');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '↺ Reset OCR'; }
+  }
+}
+
 // ─── Status & phase dots ──────────────────────────────────────────────────────
 async function refreshStatus(poll = false) {
   try {
@@ -289,13 +549,16 @@ async function refreshStatus(poll = false) {
   renderDots();
   renderBadge();
 
-  if (status.calibrated && !calData) {
+  if (status.has_segments) {
+    // Load segment map for timeline
     try {
-      const r2 = await fetch(`/api/sync/${GAME_ID}/calibration`);
-      if (r2.ok) {
-        calData = await r2.json();
-        attachTs();
-      }
+      const rs = await fetch(`/api/sync/${GAME_ID}/segments`);
+      if (rs.ok) { const seg = await rs.json(); renderTimeline(seg); }
+    } catch(e) {}
+    // Load PBP mapped timestamps
+    try {
+      const rp = await fetch(`/api/sync/${GAME_ID}/pbp_with_ts`);
+      if (rp.ok) { pbpData = await rp.json(); renderPBP(); }
     } catch(e) {}
   }
 
@@ -303,7 +566,7 @@ async function refreshStatus(poll = false) {
     startPoll();
   } else {
     stopPoll();
-    if (status.calibrated) {
+    if (status.has_segments) {
       renderPBP();
       showPBP();
     }
@@ -311,16 +574,20 @@ async function refreshStatus(poll = false) {
 }
 
 function renderDots() {
-  const ph = {1: status.phase1_done, 2: status.phase2_done,
-              3: status.phase3_done, 4: status.calibrated};
-  // Which phase is currently running?
+  const ph = {
+    1: status.phase1_done,
+    2: status.phase2_done,
+    3: status.phase3_done,
+    4: status.has_segments,
+    5: status.has_segments,
+  };
   let runN = -1;
   if (status.running) {
-    const m = (status.phase || '').match(/\d/);
-    runN = m ? parseInt(m[0]) : 1;
+    const m = (status.phase || '').match(/phase(\d)/);
+    runN = m ? parseInt(m[1]) : 1;
   }
 
-  for (let n = 1; n <= 4; n++) {
+  for (let n = 1; n <= 5; n++) {
     const dot = document.getElementById(`pd${n}`);
     if (!dot) continue;
     dot.className = 'ph-dot';
@@ -329,46 +596,89 @@ function renderDots() {
     else { dot.textContent = n; }
   }
 
-  // Update descriptions with live data
-  if (status.q_starts_vts?.length) {
-    document.getElementById('dd2').textContent =
-      status.q_starts_vts.map((t,i) =>
-        `Q${i+1} starts at ${(t/60).toFixed(1)}min`).join(' · ');
+  // Live scan reading inline
+  if (status.running && status.phase === 'phase4' && status.message) {
+    const el = document.getElementById('scan-progress-inline');
+    if (el) el.textContent = `— ${status.message}`;
+  } else if (status.running && status.phase === 'phase3' && status.message) {
+    const el = document.getElementById('scan-progress-inline');
+    if (el) el.textContent = '';
+  } else {
+    const el = document.getElementById('scan-progress-inline');
+    if (el) el.textContent = '';
   }
 
-  const rms = status.rms_error_s;
-  if (rms != null) {
-    const el  = document.getElementById('rms-badge');
-    const cls = rms < 3 ? 'g' : rms < 10 ? 'w' : 'b';
-    el.textContent = `±${rms}s`; el.className = `rms ${cls}`;
-    document.getElementById('btn-rerun').style.display = '';
-    document.getElementById('btn-pbp').style.display   = '';
-    document.getElementById('btn-run').textContent = '↻ Re-sync';
+  // Phase 1 description — live frame counter while running
+  const dd1 = document.getElementById('dd1');
+  if (dd1) {
+    if (status.running && status.phase === 'phase1') {
+      const fd = status.frames_done, ft = status.frames_total;
+      const msg = status.message || '';
+      if (fd != null && ft != null && fd < ft) {
+        dd1.textContent = `Extracting frame ${fd}/${ft}… (${msg.includes('@') ? msg.split('@').pop()?.trim() || '' : ''})`;
+      } else if (msg.toLowerCase().includes('ocr')) {
+        dd1.textContent = `Frames extracted — running OCR batch (may take ~30s on first run)…`;
+      } else if (msg) {
+        dd1.textContent = msg;
+      }
+    } else if (!status.running || status.phase !== 'phase1') {
+      // Reset to default if not in phase1
+      const fd = status.frames_done, ft = status.frames_total;
+      if (!status.running && fd == null) {
+        dd1.textContent = 'Probe ~15 timestamps across the full video to find where OCR works. Maps pre-game, halftime, and ads automatically.';
+      }
+    }
   }
 
-  // Progress bar — use REAL progress from server, not fake animation
-  const wrap = document.getElementById('prog-wrap');
-  const fill = document.getElementById('prog-fill');
-  if (status.running || status.calibrated) {
-    wrap.style.display = 'block';
-    const pct = status.running ? (status.progress || 0) * 100 : 100;
-    fill.style.width = pct + '%';
-    const ph = status.phase || (status.calibrated ? 'done' : '');
-    fill.className = `prog-fill pf-${ph}`;
+  // Quarter info after phase 3
+  if (status.quarters?.length) {
+    document.getElementById('dd3').textContent =
+      status.quarters.map(q => `Q${q.q} @ ${(q.vts_start/60).toFixed(1)}min`).join(' · ');
+  } else if (status.running && status.phase === 'phase3') {
+    const msg = status.message || '';
+    document.getElementById('dd3').textContent = msg || 'Searching for quarter boundaries…';
   }
 
-  if (status.message) setMsg(status.message, status.running ? '' : (status.calibrated ? 'ok' : ''));
+  // Phase 4 description — live quarter + frame count while running
+  const dd4 = document.getElementById('dd4');
+  if (dd4) {
+    if (status.running && status.phase === 'phase4') {
+      const fd = status.frames_done, ft = status.frames_total;
+      const q  = status.quarter;
+      if (fd != null && ft != null) {
+        dd4.textContent = `Q${q || '?'}: frame ${fd}/${ft} — ${status.message || ''}`;
+      } else if (status.message) {
+        dd4.textContent = status.message;
+      }
+    } else if (status.stats) {
+      const s = status.stats;
+      dd4.textContent =
+        `${s.total_segments} play segments · ${s.total_stops} stops · ${s.scan_frames} probes · ${s.elapsed_s}s`;
+      document.getElementById('btn-rerun').style.display = '';
+      document.getElementById('btn-pbp').style.display   = '';
+    }
+  }
+
+  // Dashboard visibility
+  const dash = document.getElementById('status-dash');
+  if (status.running || status.has_segments) {
+    dash.style.display = 'block';
+    updateDashboard();
+  }
+
+  if (status.message) setMsg(status.message, status.running ? '' : (status.has_segments ? 'ok' : ''));
 }
 
 function renderBadge() {
+  if (status.zones_required) return;
   const b = document.getElementById('tb-badge');
   if (status.running) {
     b.className = 'tb-badge warn';
     b.textContent = `${status.phase || 'running'}…`;
-  } else if (status.calibrated) {
-    const r = status.rms_error_s;
-    b.className = r < 3 ? 'tb-badge ok' : 'tb-badge warn';
-    b.textContent = `synced ±${r}s`;
+  } else if (status.has_segments) {
+    const s = status.stats;
+    b.className = 'tb-badge ok';
+    b.textContent = s ? `synced · ${s.total_segments} segs` : 'synced';
   } else {
     b.className = 'tb-badge';
     b.textContent = 'not synced';
@@ -382,7 +692,7 @@ function showSetup() {
   document.getElementById('pbp-header').style.display = 'none';
 }
 function showPBP() {
-  if (!status?.calibrated) { showSetup(); return; }
+  if (!status?.has_segments) { showSetup(); return; }
   document.getElementById('setup-pane').style.display = 'none';
   document.getElementById('pbp-feed').style.display  = '';
   document.getElementById('pbp-header').style.display = '';
@@ -677,15 +987,68 @@ function fmtTs(s) {
   return `${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
 }
 
+function goToOverlay() {
+  window.location.href = `/overlay/${GAME_ID}`;
+}
+
+function showZonesRequired(data) {
+  // Populate panel text
+  const team = data?.home_team || 'this team';
+  document.getElementById('zr-team-name').textContent = team;
+
+  const fileEl = document.getElementById('zr-file');
+  if (data?.zone_file) {
+    fileEl.textContent = data.zone_file;
+    fileEl.style.display = '';
+  } else {
+    fileEl.style.display = 'none';
+  }
+
+  // Show panel
+  document.getElementById('zones-req-panel').classList.add('show');
+
+  // Reset sync button so they can try again after configuring zones
+  document.getElementById('btn-run').disabled  = false;
+  document.getElementById('prog-wrap').style.display = 'none';
+  setMsg('', '');
+
+  // Badge
+  const b = document.getElementById('tb-badge');
+  b.className  = 'tb-badge warn';
+  b.textContent = 'zones missing';
+}
+
+function hideZonesRequired() {
+  document.getElementById('zones-req-panel').classList.remove('show');
+}
+
 // ─── Sync run & poll ──────────────────────────────────────────────────────────
 async function startSync(force) {
+  hideZonesRequired();
   document.getElementById('btn-run').disabled = true;
-  document.getElementById('prog-wrap').style.display = 'block';
+  document.getElementById('status-dash').style.display = 'block';
   setMsg('Starting…','');
 
-  const r = await fetch(`/api/sync/${GAME_ID}/run`, {
+  const scanStep      = parseInt(document.getElementById('set-scan-step')?.value)  || 15;
+  const deltaS        = parseInt(document.getElementById('set-delta-s')?.value)    || 5;
+  const workers       = parseInt(document.getElementById('set-workers')?.value)    || 8;
+  const liveProbes    = parseInt(document.getElementById('set-live-probes')?.value)|| 15;
+  const usePbp        = document.getElementById('set-use-pbp')?.checked ?? true;
+  const forceP1       = document.getElementById('set-force-p1')?.checked || false;
+  const forceP2       = document.getElementById('set-force-p2')?.checked || false;
+  const chunkDur      = parseInt(document.getElementById('set-chunk-dur')?.value)  || 60;
+  const dlWorkers     = parseInt(document.getElementById('set-dl-workers')?.value) || 4;
+  const ocrQuality    = document.getElementById('set-ocr-quality')?.value || '720';
+
+  const r = await fetch(`/api/sync/${GAME_ID}/run_segments`, {
     method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({force})
+    body: JSON.stringify({force, scan_step: scanStep, delta_s: deltaS,
+                          workers, live_zone_probes: liveProbes,
+                          use_pbp_anchors: usePbp,
+                          force_phase1: forceP1, force_phase2: forceP2,
+                          chunk_duration_s: chunkDur,
+                          download_workers: dlWorkers,
+                          ocr_quality: ocrQuality})
   });
   const body = await r.json();
 
@@ -699,7 +1062,7 @@ async function startSync(force) {
 
 function startPoll() {
   if (pollTmr) return;
-  pollTmr = setInterval(doPoll, 1500);
+  pollTmr = setInterval(doPoll, 800);
 }
 function stopPoll() {
   if (pollTmr) { clearInterval(pollTmr); pollTmr = null; }
@@ -707,12 +1070,25 @@ function stopPoll() {
 
 async function doPoll() {
   try {
-    const r = await fetch(`/api/sync/${GAME_ID}/status`);
+    const r = await fetch(`/api/sync/${GAME_ID}/segments_status`);
     if (!r.ok) return;
     status = await r.json();
     renderDots();
     renderBadge();
+    updateDashboard();
     if (status.message) setMsg(status.message, '');
+
+    // ── Scan log — show for all phases while running ──────────────────────
+    if (status.running && status.log?.length) {
+      renderScanLog(status.log);
+    }
+
+    // ── Zones not configured — show workflow panel ────────────────────────
+    if (status.zones_required) {
+      stopPoll();
+      showZonesRequired(status);
+      return;
+    }
 
     // Live frame preview during scanning
     if (status.running && status.last_probe && status.video_id) {
@@ -757,17 +1133,403 @@ async function doPoll() {
     if (!status.running) {
       stopPoll();
       document.getElementById('btn-run').disabled = false;
-      if (status.calibrated) {
-        // Reload calibration & PBP
-        const rc = await fetch(`/api/sync/${GAME_ID}/calibration`);
-        if (rc.ok) { calData = await rc.json(); attachTs(); }
+
+      if (status.phase === 'error' || status.last_run?.status === 'error') {
+        const msg = status.message || status.last_run?.message || 'Sync failed';
+        setMsg('✗ ' + msg, 'err');
+        updateDashboard();
+        return;
+      }
+
+      if (status.has_segments) {
+        // Load segment map for timeline
+        const rs = await fetch(`/api/sync/${GAME_ID}/segments`);
+        if (rs.ok) {
+          const seg = await rs.json();
+          renderTimeline(seg);
+        }
+        // Load PBP with mapped timestamps
         const rp = await fetch(`/api/sync/${GAME_ID}/pbp_with_ts`);
-        if (rp.ok) { pbpData = await rp.json(); attachTs(); renderPBP(); }
-        setMsg(`Done — RMS ±${status.rms_error_s}s`, 'ok');
+        if (rp.ok) { pbpData = await rp.json(); renderPBP(); }
+        const stats = status.stats;
+        const msg = stats
+          ? `Done — ${stats.total_segments} segments · ${stats.total_stops} stops · ${stats.scan_frames} frames`
+          : 'Sync complete';
+        setMsg(msg, 'ok');
+        document.getElementById('btn-rerun').style.display = '';
+        document.getElementById('btn-pbp').style.display   = '';
         showPBP();
+        checkOcrStatus();   // refresh chip — warmup_ms now cached after first inference
       }
     }
   } catch(e) {}
+}
+
+// ─── Dashboard ────────────────────────────────────────────────────────────────
+let _clientElapsed = 0;
+let _elapsedTmr    = null;
+let _lastAliveAt   = null;
+
+function updateDashboard() {
+  if (!status) return;
+  const running = status.running;
+  const dash    = document.getElementById('status-dash');
+  if (!running && !status.has_segments) { dash.style.display = 'none'; return; }
+  dash.style.display = 'block';
+
+  // Phase label
+  const phaseNames = {
+    init:   '⏳ Initialising…',
+    phase1: '🔍 Phase 1 — Finding live game windows',
+    phase2: '📍 Phase 2 — PBP anchor pinning',
+    phase3: '🎯 Phase 3 — Quarter boundary search',
+    phase4: '📡 Phase 4 — Dual-frame running/stopped scan',
+    phase5: '🔧 Phase 5 — Gap fill & assembly',
+    done:   '✓ Complete',
+    error:  '✗ Error',
+  };
+  const ph = status.phase || (status.has_segments ? 'done' : 'init');
+  document.getElementById('dash-phase-label').textContent = phaseNames[ph] || ph;
+
+  // Stat grid column labels — adapt to phase
+  const lq = document.getElementById('dash-label-quarter');
+  const lf = document.getElementById('dash-label-frames');
+  if (lq && lf) {
+    if (ph === 'phase1') { lq.textContent = 'Phase'; lf.textContent = 'Probes'; }
+    else if (ph === 'phase2') { lq.textContent = 'Quarter'; lf.textContent = 'Searches'; }
+    else if (ph === 'phase3') { lq.textContent = 'Q-start'; lf.textContent = 'Steps'; }
+    else if (ph === 'phase4') { lq.textContent = 'Quarter'; lf.textContent = 'Frames'; }
+    else { lq.textContent = 'Quarter'; lf.textContent = 'Frames'; }
+  }
+
+  // Progress bar
+  const fill = document.getElementById('prog-fill');
+  const pct  = running ? (status.progress || 0) * 100 : (status.has_segments ? 100 : 0);
+  fill.style.width = pct.toFixed(1) + '%';
+  const colours = {phase1:'#42a5f5', phase2:'#66bb6a', phase3:'#ffa726', phase4:'#ef6c00', done:'#4caf50', error:'#e53935'};
+  fill.style.background = colours[ph] || '#ffa726';
+
+  // Quarter cell — show phase number during phase1, quarter/total during dense scan
+  const q  = status.quarter;
+  const qt = status.quarter_total;
+  const quarterEl = document.getElementById('dash-quarter');
+  if (ph === 'phase1') {
+    quarterEl.textContent = '1';
+    quarterEl.style.color = 'var(--blue)';
+  } else if (ph === 'phase2') {
+    quarterEl.textContent = q ? `${q}` : '—';
+    quarterEl.style.color = 'var(--t)';
+  } else if (ph === 'phase3') {
+    // Show how many quarter starts found so far
+    const found = status.quarters?.length ?? 0;
+    quarterEl.textContent = found ? `${found} / 4` : 'searching…';
+    quarterEl.style.color = found ? 'var(--green)' : 'var(--yellow)';
+  } else if (ph === 'phase4' || ph === 'done') {
+    quarterEl.textContent = (q && qt) ? `${q} / ${qt}` : (status.quarters?.length ? `${status.quarters.length}` : '—');
+    quarterEl.style.color = 'var(--t)';
+  } else {
+    quarterEl.textContent = '—';
+    quarterEl.style.color = 'var(--t)';
+  }
+
+  // Frames
+  const fd = status.frames_done;
+  const ft = status.frames_total;
+  document.getElementById('dash-frames').textContent =
+    (fd != null && ft != null) ? `${fd} / ${ft}` :
+    (status.stats ? `${status.stats.scan_frames}` : '—');
+
+  // Elapsed — server value, keep ticking client-side between polls
+  if (running && status.elapsed_s != null) {
+    _clientElapsed = status.elapsed_s;
+    if (!_elapsedTmr) {
+      _elapsedTmr = setInterval(() => {
+        _clientElapsed++;
+        document.getElementById('dash-elapsed').textContent = fmtSecs(_clientElapsed);
+      }, 1000);
+    }
+    // Only set the element from server value when we have a fresh tick
+    document.getElementById('dash-elapsed').textContent = fmtSecs(status.elapsed_s);
+  } else if (!running) {
+    if (_elapsedTmr) { clearInterval(_elapsedTmr); _elapsedTmr = null; }
+    document.getElementById('dash-elapsed').textContent =
+      (status.elapsed_s != null) ? fmtSecs(status.elapsed_s) :
+      (status.stats      ? fmtSecs(status.stats.elapsed_s) : '—');
+  }
+
+  // ETA
+  const eta = status.eta_s;
+  const etaEl = document.getElementById('dash-eta');
+  if (running && eta != null) {
+    etaEl.textContent   = eta > 0 ? `~${fmtSecs(eta)}` : '<1s';
+    etaEl.style.color   = 'var(--yellow)';
+  } else if (running) {
+    etaEl.textContent   = 'calculating…';
+    etaEl.style.color   = 'var(--t3)';
+  } else {
+    etaEl.textContent   = '—';
+    etaEl.style.color   = 'var(--t3)';
+  }
+
+  // Current message
+  document.getElementById('dash-msg').textContent = status.message || '';
+
+  // Spinner + alive heartbeat
+  const spinner = document.getElementById('dash-spinner');
+  const aliveEl = document.getElementById('dash-alive');
+  if (running) {
+    spinner.style.display = 'inline';
+    if (status.alive_at) _lastAliveAt = status.alive_at;
+    if (_lastAliveAt) {
+      const ago = Math.round(Date.now() / 1000 - _lastAliveAt);
+      if (ago > 5) {
+        const msg = (status.message || '').toLowerCase();
+        let activity = '';
+        let colour   = 'var(--t3)';
+        if (msg.includes('ms/crop')) {
+          const m = (status.message || '').match(/crop (\d+)\/(\d+)\s*\((\d+)ms\/crop\s*\[(\w+)\]/);
+          if (m) {
+            const [, done, total, ms, dev] = m;
+            const rem = Math.round((+total - +done) * +ms / 1000);
+            activity = `OCR ${done}/${total} crops [${dev}] · ~${ms}ms · ~${rem}s left`;
+            colour = dev.toUpperCase() === 'GPU' ? 'var(--green)' : 'var(--red)';
+          } else { activity = 'OCR inference running…'; }
+        } else if (msg.includes('[dl]') || msg.includes('downloading') || msg.includes('clips in parallel')) {
+          const cm = (status.message || '').match(/frame (\d+)\/(\d+)/);
+          activity = cm ? `⬇ chunk DL ${cm[1]}/${cm[2]}` : '⬇ downloading video chunk…';
+          colour = 'var(--blue)';
+        } else if (msg.includes('[cache]') || msg.includes('cache')) {
+          activity = '⚡ reading cached chunks'; colour = 'var(--green)';
+        } else if (msg.includes('boundary step') || msg.includes('bracket') || msg.includes('fine search')) {
+          activity = '🔎 binary search step…'; colour = 'var(--yellow)';
+        } else if (msg.includes('coarse') || msg.includes('parallel scan')) {
+          activity = '⬇ coarse parallel scan…'; colour = 'var(--blue)';
+        } else if (ph === 'phase1') { activity = ago > 20 ? 'OCR batch…' : 'extracting frames…'; }
+        else if (ph === 'phase2')   { activity = 'binary search + OCR'; }
+        else if (ph === 'phase3')   { activity = 'quarter boundary search'; }
+        else if (ph === 'phase4')   { activity = 'dual-frame OCR scan'; }
+        else                        { activity = 'processing…'; }
+        aliveEl.innerHTML = `<span style="color:${colour}">${activity}</span><span style="color:var(--t3);margin-left:5px">${ago}s</span>`;
+      } else {
+        aliveEl.innerHTML = '<span style="color:var(--green)">● live</span>';
+      }
+    }
+  } else {
+    spinner.style.display = 'none';
+    aliveEl.textContent   = '';
+  }
+
+  // ── Scan log ────────────────────────────────────────────────────────────────
+  if (running && status.log?.length) {
+    renderScanLog(status.log);
+  } else if (!running) {
+    if (status.last_run?.log?.length) renderScanLog(status.last_run.log);
+    else document.getElementById('scan-log-wrap').style.display = 'none';
+  }
+
+  // ── Per-quarter grid (phase3 + phase4) ──────────────────────────────────────
+  const qGridPanel = document.getElementById('q-grid-panel');
+  const qGrid      = document.getElementById('q-grid');
+  const showGrid   = running && (ph === 'phase3' || ph === 'phase4');
+  if (showGrid && qGrid) {
+    qGridPanel.style.display = 'block';
+    const quarters  = status.quarters || [];
+    const qStartMap = {};
+    quarters.forEach(q => { qStartMap[q.q] = q.vts_start; });
+    const currentQ  = status.quarter;
+    let html = '';
+    for (let q = 1; q <= 4; q++) {
+      const found  = qStartMap[q] != null;
+      const active = ph === 'phase4' && currentQ === q;
+      const done   = ph === 'phase4' ? (q < (currentQ || 5)) : found;
+      const bg     = done ? '#0a1f0a' : active ? '#1f1a00' : 'var(--bg3)';
+      const bdr    = done ? 'var(--green)' : active ? 'var(--yellow)' : 'var(--b2)';
+      const lbl    = done ? `✓ Q${q}` : active ? `⟳ Q${q}` : `Q${q}`;
+      const sub    = found ? `${(qStartMap[q]/60).toFixed(1)}min` : (ph === 'phase3' && !found ? '…' : '—');
+      const clr    = done ? 'var(--green)' : active ? 'var(--yellow)' : 'var(--t3)';
+      html += `<div style="background:${bg};border:1px solid ${bdr};border-radius:3px;padding:5px 6px;text-align:center">
+        <div style="font-size:11px;font-weight:700;color:${clr}">${lbl}</div>
+        <div style="font-size:9px;color:var(--t3);margin-top:1px">${sub}</div>
+      </div>`;
+    }
+    qGrid.innerHTML = html;
+  } else if (qGridPanel) {
+    qGridPanel.style.display = 'none';
+  }
+
+  // ── Live OCR hit feed (all phases) ──────────────────────────────────────────
+  const ocrFeedPanel = document.getElementById('ocr-feed-panel');
+  const ocrFeedBody  = document.getElementById('ocr-feed-body');
+  const ocrHitRate   = document.getElementById('ocr-hit-rate');
+  const lastClocks   = status.last_clocks || [];
+  if (lastClocks.length && running) {
+    ocrFeedPanel.style.display = 'block';
+    ocrFeedBody.innerHTML = lastClocks.slice(-10).map(c => {
+      const locked = c.includes('✓') || c.includes('locked');
+      const miss   = c.includes('no clock') || c.startsWith('  ') && c.includes('—');
+      const refine = c.includes('refine');
+      const col    = locked ? 'var(--green)' : miss ? 'var(--t3)' : refine ? '#ce93d8' : 'var(--t2)';
+      const dot    = locked ? '🔒' : miss ? '·' : '→';
+      return `<div style="color:${col}">${dot} ${c.trim()}</div>`;
+    }).join('');
+    const hits  = lastClocks.filter(c => !c.includes('no clock')).length;
+    const total = lastClocks.length;
+    if (total > 0 && ocrHitRate) {
+      const pct = Math.round(100 * hits / total);
+      ocrHitRate.textContent = `${hits}/${total} hits`;
+      ocrHitRate.style.cssText = 'font-size:9px;padding:1px 5px;border-radius:8px;border:1px solid;' +
+        (pct > 60 ? 'color:#4caf50;border-color:#4caf50' :
+         pct > 30 ? 'color:#f9a825;border-color:#f9a825' : 'color:#e53935;border-color:#e53935');
+    }
+  } else if (ocrFeedPanel) {
+    ocrFeedPanel.style.display = 'none';
+  }
+
+  // ── Phase 2 anchor search detail ────────────────────────────────────────────
+  const clocksPanel = document.getElementById('clocks-panel');
+  const clocksBody  = document.getElementById('clocks-body');
+  if (clocksPanel && clocksBody) {
+    const clocks = status.last_clocks || [];
+    if (clocks.length && ph === 'phase2') {
+      clocksPanel.style.display = 'block';
+      clocksBody.innerHTML = clocks.map(c => {
+        const isLocked = c.includes('✓');
+        const isRefine = c.includes('refine');
+        const col = isLocked ? 'var(--green)' : isRefine ? 'var(--t3)' : 'var(--t2)';
+        return `<div style="color:${col}">${c}</div>`;
+      }).join('');
+    } else {
+      clocksPanel.style.display = 'none';
+    }
+  }
+}
+
+function fmtSecs(s) {
+  s = Math.round(+s);
+  const m = Math.floor(s / 60);
+  return m > 0 ? `${m}m ${s % 60}s` : `${s}s`;
+}
+
+function renderScanLog(lines) {
+  const wrap = document.getElementById('scan-log-wrap');
+  const body = document.getElementById('scan-log-body');
+  wrap.style.display = 'block';
+  body.innerHTML = lines.map(l => {
+    const lo = l.toLowerCase();
+    let color = 'var(--t3)';
+    if (lo.includes('ms/crop'))                             color = '#ce93d8'; // purple — per-crop OCR
+    else if (lo.includes('ocr') || lo.includes('model'))   color = 'var(--yellow)';
+    else if (lo.includes('extract') && lo.includes('✓'))   color = '#64b5f6'; // blue — frame got
+    else if (lo.includes('probe') && lo.includes('✓'))     color = 'var(--green)';
+    else if (lo.includes('error') || lo.includes('✗'))     color = 'var(--red)';
+    else if (l.includes('→') && !l.includes('no clock'))   color = 'var(--green)';
+    return `<div style="color:${color};white-space:pre">${l}</div>`;
+  }).join('');
+  wrap.scrollTop = wrap.scrollHeight;
+}
+
+function updateChunkHint() {
+  const hint = document.getElementById('chunk-hint');
+  if (!hint) return;
+  const dur    = parseInt(document.getElementById('set-chunk-dur')?.value)  || 60;
+  const dlW    = parseInt(document.getElementById('set-dl-workers')?.value) || 4;
+  const res    = document.getElementById('set-ocr-quality')?.value || '720';
+
+  // Video-only bitrate estimates (no audio track)
+  // 720p DASH video-only ≈ 1.5 Mbps = 0.19 MB/s
+  // 480p DASH video-only ≈ 0.8 Mbps = 0.10 MB/s
+  // 360p DASH video-only ≈ 0.4 Mbps = 0.05 MB/s
+  const mbPerSec = res === '360' ? 0.05 : res === '480' ? 0.10 : 0.19;
+  const mbPerChunk = Math.round(dur * mbPerSec * 10) / 10;
+
+  // Phase 2: 10 coarse chunks + ~5 binary-search chunks per quarter = ~15 chunks total
+  // With dlW workers, true parallel = dlW at a time
+  const chunksP2    = 15;
+  const batchesP2   = Math.ceil(chunksP2 / dlW);
+  const dlTimePerChunk = mbPerChunk / 5;   // assume 5 MB/s down (typical broadband)
+  const estP2       = Math.round(batchesP2 * dlTimePerChunk * dur / 5 + 5);
+
+  // Phase 4: one 60-min quarter ≈ 60 chunks; prefetch runs ahead of OCR
+  const estP4perQ   = Math.round(60 * mbPerSec / (dlW * 5) * 10);   // seconds
+
+  const resLabel = res === '720' ? '720p video-only' :
+                   res === '480' ? '480p video-only' : '360p video-only';
+  hint.textContent = (
+    `${resLabel} · ${dur}s chunk ≈ ${mbPerChunk}MB · ` +
+    `${dlW} workers → ~${estP2}s for phase 2 · ~${estP4perQ}s/quarter phase 4`
+  );
+}
+
+function toggleSettings() {
+  const body  = document.getElementById('settings-body');
+  const arrow = document.getElementById('settings-arrow');
+  const shown = body.style.display !== 'none';
+  body.style.display = shown ? 'none' : 'block';
+  arrow.textContent  = shown ? '▼ show' : '▲ hide';
+}
+
+function renderTimeline(seg) {
+  const wrap = document.getElementById('timeline-wrap');
+  const cont = document.getElementById('timeline-quarters');
+  if (!seg?.play_segments?.length && !seg?.quarters?.length) return;
+
+  wrap.style.display = 'block';
+  cont.innerHTML = '';
+
+  const quarters = seg.quarters || [];
+  const segs     = seg.play_segments || [];
+  const stops    = seg.stop_events  || [];
+
+  quarters.forEach(q => {
+    const qSegs  = segs.filter(s => s.q === q.q);
+    const qStops = stops.filter(s => s.q === q.q);
+
+    // Quarter duration span in video time
+    const nextQ  = quarters.find(qq => qq.q === q.q + 1);
+    const qStart = q.vts_start;
+    const qEnd   = nextQ ? nextQ.vts_start - 45 : qStart + 15 * 60;
+    const qDur   = qEnd - qStart;
+
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;align-items:center;gap:8px';
+
+    const label = document.createElement('div');
+    label.style.cssText = 'font-size:10px;color:var(--t3);width:20px;flex-shrink:0';
+    label.textContent = `Q${q.q}`;
+
+    const bar = document.createElement('div');
+    bar.style.cssText = 'flex:1;height:14px;background:var(--b2);border-radius:2px;position:relative;overflow:hidden';
+
+    // Play segments (green)
+    qSegs.forEach(s => {
+      const left  = Math.max(0, (s.vts_start - qStart) / qDur * 100);
+      const width = Math.min(100 - left, (s.vts_end - s.vts_start) / qDur * 100);
+      if (width <= 0) return;
+      const el = document.createElement('div');
+      el.style.cssText = `position:absolute;left:${left.toFixed(1)}%;width:${width.toFixed(1)}%;height:100%;background:#4caf50;opacity:0.8`;
+      el.title = `Q${q.q} playing: ${fmtTs(s.vts_start)}–${fmtTs(s.vts_end)} · clock ${Math.floor(s.clock_start/60)}:${String(Math.floor(s.clock_start%60)).padStart(2,'0')}→${Math.floor(s.clock_end/60)}:${String(Math.floor(s.clock_end%60)).padStart(2,'0')}`;
+      bar.appendChild(el);
+    });
+
+    // Stop events (red ticks)
+    qStops.forEach(s => {
+      const left = Math.max(0, (s.vts_resume_minus5 - qStart) / qDur * 100);
+      if (left > 100) return;
+      const el = document.createElement('div');
+      el.style.cssText = `position:absolute;left:${left.toFixed(1)}%;width:2px;height:100%;background:#e53935;opacity:0.9`;
+      el.title = `Stop at clock ${Math.floor(s.clock_at_stop/60)}:${String(Math.floor(s.clock_at_stop%60)).padStart(2,'0')} (${fmtTs(s.vts_resume_minus5)})`;
+      bar.appendChild(el);
+    });
+
+    const info = document.createElement('div');
+    info.style.cssText = 'font-size:10px;color:var(--t3);min-width:80px';
+    info.textContent = `${fmtTs(qStart)} · ${qSegs.length} segs · ${qStops.length} stops`;
+
+    row.appendChild(label);
+    row.appendChild(bar);
+    row.appendChild(info);
+    cont.appendChild(row);
+  });
 }
 
 function setMsg(msg, cls) {
@@ -859,10 +1621,27 @@ async function checkTools() {
           &nbsp; then restart the server.
         </div>`);
     } else if (tools['imageio_ffmpeg'] && tools['ffmpeg_path']) {
-      // Show path tooltip on the imageio chip
       const el = document.getElementById('tool-imageio');
       if (el) el.title = tools['ffmpeg_path'];
     }
+
+    // ffmpeg_location — the directory passed to yt-dlp --ffmpeg-location
+    // If missing, chunk downloads fail with "ffmpeg is not installed"
+    if (tools['ffmpeg_location']) {
+      const el = document.getElementById('tool-ffmpeg');
+      if (el) el.title = `ffmpeg dir for yt-dlp: ${tools['ffmpeg_location']}`;
+    } else if (tools['ffmpeg']) {
+      // ffmpeg found but yt-dlp location not resolved — warn
+      document.getElementById('tools-bar').insertAdjacentHTML('beforeend',
+        `<span style="font-size:10px;color:var(--yellow);margin-left:6px"
+               title="yt-dlp cannot find ffmpeg — chunk downloads will fail. Run: pip install imageio-ffmpeg">
+          ⚠ yt-dlp ffmpeg path missing
+        </span>`);
+    }
+
+    // ── OCR chip ──────────────────────────────────────────────────────────────
+    const ocr = tools['ocr'] || {};
+    renderOcrChip(ocr);
 
     // Disable run button if critical tools missing
     const canRun = tools['ffmpeg'] && tools['yt-dlp'];
@@ -871,6 +1650,87 @@ async function checkTools() {
       if (btn) { btn.disabled = true; btn.title = 'ffmpeg or yt-dlp missing — install them first'; }
     }
   } catch(e) {}
+}
+
+function renderOcrChip(ocr) {
+  const ocrEl   = document.getElementById('tool-ocr');
+  const warnBox = document.getElementById('ocr-warn-box');
+  if (!ocrEl) return;
+
+  const on_gpu  = ocr.gpu === true;
+  const on_cpu  = ocr.gpu === false;
+  const unknown = ocr.gpu == null;
+  const backend = ocr.backend || '?';
+  const warmup  = ocr.warmup_ms != null ? `${ocr.warmup_ms}ms` : null;
+  const gpuName = ocr.gpu_name  ? ` (${ocr.gpu_name})` : '';
+
+  if (!ocr.loaded && ocr.error) {
+    ocrEl.textContent = `✗ OCR`;
+    ocrEl.className   = 'tool-chip tool-err';
+    ocrEl.title       = ocr.error;
+
+  } else if (!ocr.loaded && unknown) {
+    // Pre-load: show what GPU we can see before the model is loaded
+    const hasGpu = ocr.gpu_count > 0;
+    const label  = hasGpu
+      ? `? OCR — ${ocr.gpu_name || 'GPU detected'}`
+      : (ocr.cuda_compiled ? '? OCR — no GPU visible' : '? OCR — CPU only');
+    ocrEl.textContent = label;
+    ocrEl.className   = 'tool-chip';
+    ocrEl.style.color = hasGpu ? 'var(--t2)' : '#ff8a65';
+    ocrEl.style.borderColor = hasGpu ? 'var(--b3)' : '#6d2f00';
+    ocrEl.title = hasGpu
+      ? 'OCR not loaded yet — GPU available, will use it'
+      : 'OCR not loaded yet — no GPU detected, will use CPU';
+
+  } else if (on_gpu) {
+    const label = warmup
+      ? `✓ ${backend} GPU${gpuName} · ${warmup}`
+      : `✓ ${backend} GPU${gpuName}`;
+    ocrEl.textContent = label;
+    ocrEl.className   = 'tool-chip tool-ok';
+    ocrEl.style.color = ocrEl.style.borderColor = '';   // clear any inline override
+    ocrEl.title       = `GPU inference confirmed${warmup ? ` — warm-up: ${warmup}` : ''}`;
+
+  } else if (on_cpu) {
+    const label = warmup ? `⚠ ${backend} CPU · ${warmup}/crop` : `⚠ ${backend} CPU`;
+    ocrEl.textContent = label;
+    ocrEl.className   = 'tool-chip';
+    ocrEl.style.color = '#ff8a65';
+    ocrEl.style.borderColor = '#6d2f00';
+    ocrEl.title = ocr.warning || 'Running on CPU — very slow';
+
+  } else {
+    ocrEl.textContent = `? OCR`;
+    ocrEl.className   = 'tool-chip';
+    ocrEl.title       = 'GPU status unknown';
+  }
+
+  // Warning box — only when confirmed on CPU
+  if (on_cpu && ocr.warning && warnBox) {
+    const cudaOk   = ocr.cuda_compiled;
+    const gpuCount = ocr.gpu_count || 0;
+    let fix = '';
+    if (!cudaOk) {
+      fix = `<br><strong>Fix:</strong> install the GPU build:<br>
+        <code style="background:#0a0a00;padding:2px 6px;border-radius:3px;color:#f9a825">
+          pip install paddlepaddle-gpu paddleocr
+        </code> then restart the server.`;
+    } else if (gpuCount === 0) {
+      fix = `<br><strong>Fix:</strong> check <code style="color:#f9a825">nvidia-smi</code> — no CUDA GPU visible.`;
+    } else {
+      fix = `<br><strong>Fix:</strong> force-reinstall GPU packages:<br>
+        <code style="background:#0a0a00;padding:2px 6px;border-radius:3px;color:#f9a825">
+          pip install paddlepaddle-gpu paddleocr --force-reinstall
+        </code> then restart.`;
+    }
+    const speed = ocr.warmup_ms ? `, currently ~${ocr.warmup_ms}ms/crop` : '';
+    warnBox.innerHTML =
+      `⚠ <strong>OCR is running on CPU${speed}.</strong> GPU would be ~50–100× faster.${fix}`;
+    warnBox.style.display = 'block';
+  } else if (warnBox) {
+    warnBox.style.display = 'none';
+  }
 }
 
 // ─── Test frame ───────────────────────────────────────────────────────────────
@@ -917,7 +1777,7 @@ async function runTestFrame() {
 
 async function pollTestResult() {
   try {
-    const r = await fetch(`/api/sync/${GAME_ID}/probe_frame/result`);
+    const r = await fetch(`/api/sync/${GAME_ID}/probe_frame/result?ts_s=${lastTestTs}`);
     if (!r.ok) return;
     const body = await r.json();
     if (body.status === 'running') return;  // still going
@@ -940,24 +1800,30 @@ async function pollTestResult() {
         drawDetectionOverlay(d);
         renderDetectPanel(d);
       };
-      img.onerror = () => { /* frame_url exists but file not yet written - unlikely */ };
+      img.onerror = () => {};
       clearCanvas();
-      img.src = d.frame_url + '?t=' + Date.now(); // bust cache
+      img.src = d.frame_url + '?t=' + Date.now();
 
       document.getElementById('fn-ts').textContent = `video ${fmtTs(ts)} (test)`;
       if (d.remaining_s != null) {
         const rem = d.remaining_s;
         document.getElementById('fn-clock').textContent =
           `${Math.floor(rem/60)}:${String(Math.floor(rem%60)).padStart(2,'0')}`;
-        document.getElementById('fn-quarter').textContent = 'detected';
+        document.getElementById('fn-quarter').textContent =
+          d.quarter ? `Q${d.quarter} detected` : 'clock detected';
       } else {
         document.getElementById('fn-clock').textContent = '—';
-        document.getElementById('fn-quarter').textContent = 'no clock';
+        document.getElementById('fn-quarter').textContent = 'no clock in zone';
       }
+      // Score + quarter info
+      const scoreTxt = (d.score_home != null && d.score_away != null)
+        ? `${d.score_home} – ${d.score_away}` : '';
+      document.getElementById('fn-score').textContent = scoreTxt;
       document.getElementById('fn-info').innerHTML =
-        `<span style="color:var(--t3)">Test frame @ ${fmtTs(ts)}</span>`;
+        `<span style="color:var(--t3)">Test @ ${fmtTs(ts)}</span>` +
+        (d.quarter    ? ` <strong style="color:var(--blue)">Q${d.quarter}</strong>` : '') +
+        (d.conf       ? ` <span style="color:var(--t3);font-size:10px">conf ${Math.round(d.conf*100)}%</span>` : '');
 
-      // Show ◀ / ▶ for stepping
       document.getElementById('btn-test-prev').style.display = '';
       document.getElementById('btn-test-next').style.display = '';
     }
@@ -965,45 +1831,24 @@ async function pollTestResult() {
     // ── Status message ────────────────────────────────────────────────────
     res.style.display = 'block';
     if (d.status === 'ok') {
-      const txtList = (d.overlay_texts || []).map(t => `"${t.text}"`).join(', ');
       res.className = 'test-result ok';
+      const scorePart = (d.score_home != null && d.score_away != null)
+        ? ` &nbsp;·&nbsp; Score: <strong>${d.score_home}–${d.score_away}</strong>` : '';
+      const qPart = d.quarter ? ` &nbsp;·&nbsp; Quarter: <strong>${d.quarter}</strong>` : '';
       res.innerHTML =
-        `✓ Clock: <strong>${d.clock_str}</strong> &nbsp;·&nbsp; ` +
-        `Position: <strong>${d.strip || '—'}</strong> &nbsp;·&nbsp; ` +
-        `Overlay conf: <strong>${Math.round((d.overlay_conf||0)*100)}%</strong><br>` +
-        `Texts: ${txtList || '(none)'}`;
+        `✓ Clock: <strong>${d.clock_str}</strong>${qPart}${scorePart}` +
+        ` &nbsp;·&nbsp; Conf: <strong>${Math.round((d.conf||0)*100)}%</strong>`;
 
-    } else if (d.status === 'overlay_only') {
-      const txtList = (d.overlay_texts || []).map(t => `"${t.text}"`).join(', ');
+    } else if (d.status === 'frame_only' || d.status === 'no_detection') {
       res.className = 'test-result warn';
       res.innerHTML =
-        `⚠ Overlay found at <strong>${d.strip}</strong> (conf ${Math.round((d.overlay_conf||0)*100)}%) ` +
-        `but no game clock in it.<br>` +
-        `Detected texts: ${txtList || '(none)'}<br>` +
-        `<span style="color:var(--t3);font-size:10px">Try a timestamp during active play (not warmup/halftime)</span>`;
-
-    } else if (d.status === 'frame_only') {
-      res.className = 'test-result warn';
-      res.innerHTML =
-        `⚠ Frame extracted — no scoreboard overlay detected.<br>` +
-        `<span style="color:var(--t3);font-size:10px">The overlay detector looks for dark bands at frame edges. ` +
-        `Try a timestamp during active play.</span>`;
-
-    } else if (d.status === 'no_detection') {
-      res.className = 'test-result warn';
-      res.innerHTML =
-        `⚠ Frame extracted — no scoreboard overlay detected.<br>` +
-        `<span style="color:var(--t3);font-size:10px">${d.error || 'Try during active gameplay'}</span>`;
+        `⚠ Frame extracted but no clock found in scoreboard zone.<br>` +
+        `<span style="color:var(--t3);font-size:10px">Try a timestamp during active play. ` +
+        `If zones aren't drawn yet, go to Overlay Detection → Zone Editor first.</span>`;
 
     } else {
-      // Hard error — no frame
       res.className = 'test-result err';
-      res.innerHTML = `✗ ${d.error || 'Unknown error'}`;
-      if ((d.error||'').includes('ffmpeg')) {
-        res.innerHTML += `<br><span style="color:var(--t3);font-size:10px">` +
-          `Install ffmpeg: https://ffmpeg.org/download.html → extract to C:\\ffmpeg → ` +
-          `add C:\\ffmpeg\\bin to system PATH, then restart the server.</span>`;
-      }
+      res.innerHTML = `✗ ${d.error || 'Could not extract frame'}`;
     }
 
   } catch(e) {
@@ -1024,6 +1869,123 @@ function testStep(deltaSec) {
   document.getElementById('test-min').value = Math.floor(newTs / 60);
   document.getElementById('test-sec').value = newTs % 60;
   runTestFrame();
+}
+
+// ─── Pipeline diagnostic ──────────────────────────────────────────────────────
+let _pipelinePoll = null;
+
+async function runPipeline() {
+  const btn = document.getElementById('btn-pipeline');
+  const spin = document.getElementById('pipeline-spinner');
+  const res  = document.getElementById('pipeline-result');
+  btn.disabled = true;
+  spin.style.display = 'inline';
+  res.style.display  = 'block';
+  res.innerHTML = '<div style="color:var(--t3);font-size:11px">Starting diagnostic…</div>';
+
+  try {
+    const r = await fetch(`/api/sync/${GAME_ID}/probe_pipeline`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({})
+    });
+    if (!r.ok) {
+      const e = await r.json().catch(() => ({}));
+      res.innerHTML = `<div style="color:var(--red);font-size:11px">✗ ${e.error || r.statusText}</div>`;
+      btn.disabled = false; spin.style.display = 'none'; return;
+    }
+  } catch(e) {
+    res.innerHTML = `<div style="color:var(--red);font-size:11px">✗ Network error: ${e.message}</div>`;
+    btn.disabled = false; spin.style.display = 'none'; return;
+  }
+
+  if (_pipelinePoll) clearInterval(_pipelinePoll);
+  _pipelinePoll = setInterval(async () => {
+    try {
+      const r = await fetch(`/api/sync/${GAME_ID}/probe_pipeline/result`);
+      if (!r.ok) return;
+      const body = await r.json();
+      if (body.status === 'running') {
+        res.innerHTML = '<div style="color:var(--t3);font-size:11px">⟳ Running… (VCB chunk download may take 10–30s)</div>';
+        return;
+      }
+      clearInterval(_pipelinePoll); _pipelinePoll = null;
+      btn.disabled = false; spin.style.display = 'none';
+      renderPipelineResult(body.result || {});
+    } catch(e) {}
+  }, 1200);
+}
+
+function renderPipelineResult(r) {
+  const res = document.getElementById('pipeline-result');
+  if (!r || (!r.steps && !r.error)) {
+    res.innerHTML = '<div style="color:var(--red);font-size:11px">✗ No result returned</div>';
+    return;
+  }
+  if (r.error) {
+    res.innerHTML = `<div style="color:var(--red);font-size:11px">✗ Error: ${r.error}</div>`;
+    return;
+  }
+
+  const steps = r.steps || [];
+  const allOk = steps.every(s => s.ok || s.detail?.includes('skipped'));
+
+  // Step rows
+  const rows = steps.map(s => {
+    const ok      = s.ok;
+    const skipped = (s.detail || '').includes('skipped');
+    const icon    = skipped ? '—' : ok ? '✓' : '✗';
+    const col     = skipped ? 'var(--t3)' : ok ? 'var(--green)' : 'var(--red)';
+    const bg      = skipped ? '' : ok ? 'background:#0a1f0a;' : 'background:#1f0505;';
+    const ms      = s.ms != null ? `<span style="color:var(--t3);margin-left:6px">${s.ms}ms</span>` : '';
+    return `<div style="${bg}padding:4px 8px;border-radius:3px;margin-bottom:3px;display:grid;grid-template-columns:14px 110px 1fr auto;gap:6px;align-items:start">
+      <span style="color:${col};font-weight:700">${icon}</span>
+      <span style="color:${col};font-size:10px;font-weight:600">${s.name}</span>
+      <span style="color:var(--t2);font-size:10px;font-family:monospace;word-break:break-all">${s.detail || ''}</span>
+      ${ms}
+    </div>`;
+  }).join('');
+
+  // Diagnosis banner
+  const diagCol = allOk ? 'var(--green)' : 'var(--yellow)';
+  const diagBg  = allOk ? '#0a1f0a'      : '#1f1500';
+  const diagBdr = allOk ? 'var(--green)' : 'var(--yellow)';
+  const diagIcon = allOk ? '✓' : '⚠';
+
+  // Key insight box — highlight the broken layer clearly
+  const failed = steps.filter(s => !s.ok && !(s.detail||'').includes('skipped'));
+  let insight = '';
+  if (failed.length) {
+    const first = failed[0];
+    const hints = {
+      vcb_download: `The VCB chunk download failed. This is the root cause of phases 3/4 returning no clocks.<br>
+        <strong>Fix:</strong> update yt-dlp (<code>pip install -U yt-dlp</code>) and restart Flask.<br>
+        Check the server console for the yt-dlp error message (now visible after fix).`,
+      vcb_frame: `Chunk downloaded but ffmpeg can't read it — possible corrupt or empty file.<br>
+        <strong>Fix:</strong> check yt-dlp version, try re-running. Check that ffmpeg is on PATH.`,
+      ocr_vcb: `Stream frame OCR works but VCB frame OCR doesn't — frames may differ in size/quality.<br>
+        <strong>Fix:</strong> check zone nbbox at WIDTH_LOW=640px. Run test-frame at same timestamp.`,
+      ocr_stream: `OCR finds no clock even in stream frames — zones may be misconfigured.<br>
+        <strong>Fix:</strong> go to Overlay Detection, redraw the TIME zone on a new frame.`,
+      stream_url: `yt-dlp cannot get a stream URL — video may be unavailable or yt-dlp outdated.<br>
+        <strong>Fix:</strong> <code>pip install -U yt-dlp</code>`,
+      scan_url: `Low-bitrate URL failed but 720p URL works — Phase 1 will use 720p (slower but OK).`,
+    };
+    insight = `<div style="margin-top:8px;padding:8px 10px;background:#1f0e00;border:1px solid var(--yellow);border-radius:4px;font-size:11px;color:#ffb74d;line-height:1.7">
+      <strong>⚠ First failure: ${first.name}</strong><br>
+      ${hints[first.name] || `Detail: ${first.detail}`}
+    </div>`;
+  }
+
+  res.innerHTML = `
+    <div style="padding:6px 8px;background:${diagBg};border:1px solid ${diagBdr};border-radius:4px;margin-bottom:8px;font-size:11px;color:${diagCol}">
+      ${diagIcon} ${r.diagnosis || (allOk ? 'All layers OK' : 'Issues found')}
+    </div>
+    ${insight}
+    <div style="margin-top:8px;font-size:10px;font-weight:700;color:var(--t3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">
+      Layer results <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--t3)">(probe @ ${r.probe_ts != null ? fmtTs(r.probe_ts) : '?'})</span>
+    </div>
+    ${rows}
+  `;
 }
 </script>
 </body>

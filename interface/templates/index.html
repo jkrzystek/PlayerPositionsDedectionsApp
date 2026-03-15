@@ -696,6 +696,7 @@ function renderGame(d) {
       <div class="tab" data-tab="pbp" onclick="switchTab('pbp',this)">Play-by-play</div>
       <div class="tab" data-tab="video" onclick="switchTab('video',this)">Video</div>
       <div class="tab" data-tab="anchors" onclick="switchTab('anchors',this)">Sync Anchors</div>
+      <div class="tab" data-tab="sync" onclick="switchTab('sync',this)">⚡ Sync</div>
     </div>
 
     <!-- Content -->
@@ -808,6 +809,11 @@ function renderGame(d) {
         </div>
       </div>
 
+      <!-- ⚡ Segment Sync -->
+      <div class="tab-pane" id="tab-sync">
+        <div style="padding:20px 0;color:var(--text3);font-size:12px">loading…</div>
+      </div>
+
     </div>`;
 }
 
@@ -820,6 +826,279 @@ function switchTab(name, el) {
   el.classList.add('active');
   document.getElementById(`tab-${name}`)?.classList.add('active');
   if (name === 'stats' && curGameData) renderStats(curGameData);
+  if (name === 'sync'  && curGameData) openSyncTab(curGameData);
+}
+
+// ─── ⚡ Segment Sync tab ───────────────────────────────────────────────────────
+
+function _slugify(s) {
+  return (s||'').toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'');
+}
+
+let _segPollTmr = null;
+
+async function openSyncTab(d) {
+  const pane = document.getElementById('tab-sync');
+  if (!pane) return;
+  pane.innerHTML = `<div style="display:flex;align-items:center;gap:8px;padding:24px 0">
+    <div class="spinner"></div>
+    <span style="font-size:12px;color:var(--text3)">Loading sync status…</span>
+  </div>`;
+
+  // Guard: no video → point to Video tab
+  if (!d.youtube?.video_id) {
+    pane.innerHTML = `
+      <div style="background:var(--bg2);border:1px solid var(--border);border-radius:4px;padding:28px 24px;max-width:520px">
+        <div style="font-size:14px;font-weight:600;margin-bottom:8px">No video linked</div>
+        <p style="font-size:12px;color:var(--text3);line-height:1.7;margin-bottom:16px">
+          This game has no YouTube video. Go to the <strong>Video</strong> tab to search automatically or paste an ID.
+        </p>
+        <button class="btn" onclick="switchTabByName('video')">→ Go to Video tab</button>
+      </div>`;
+    return;
+  }
+
+  // Check scoreboard zones for home team
+  const slug = _slugify(d.home_team || '');
+  let zonesOk = false;
+  try {
+    const zr = await fetch(`/api/scoreboard_zones/${slug}`);
+    if (zr.ok) { const zd = await zr.json(); zonesOk = !!(zd.zones?.time); }
+  } catch(e) {}
+
+  // Fetch segment sync status
+  let segSt = null;
+  try {
+    const sr = await fetch(`/api/sync/${d.game_id}/segments_status`);
+    if (sr.ok) segSt = await sr.json();
+  } catch(e) {}
+
+  _renderSyncPane(d, zonesOk, segSt);
+
+  // Auto-start polling if sync is running
+  if (segSt?.running) _startSegPoll(d);
+}
+
+function _renderSyncPane(d, zonesOk, segSt) {
+  const pane = document.getElementById('tab-sync');
+  if (!pane) return;
+
+  const hasSegs  = !!segSt?.has_segments;
+  const stats    = segSt?.stats   || null;
+  const quarters = segSt?.quarters || [];
+  const running  = !!segSt?.running;
+  const pct      = running ? Math.round((segSt?.progress||0)*100) : (hasSegs ? 100 : 0);
+  const phase    = segSt?.phase || '';
+
+  // ── Zone status card ────────────────────────────────────────────────────────
+  const zoneCard = zonesOk
+    ? `<div style="display:flex;align-items:center;gap:8px;padding:10px 14px;
+          background:#0a1a0a;border:1px solid var(--green);border-radius:4px;margin-bottom:16px">
+        <span style="color:var(--green)">✓</span>
+        <span style="font-size:12px;color:var(--text2)">Scoreboard zones set for
+          <strong style="color:var(--text)">${d.home_team}</strong> — OCR will use saved zones (fastest)</span>
+      </div>`
+    : `<div style="padding:12px 14px;background:#1a1200;border:1px solid var(--yellow);
+          border-radius:4px;margin-bottom:16px">
+        <div style="font-size:12px;font-weight:600;color:var(--yellow);margin-bottom:4px">
+          ⚠ No scoreboard zones for ${d.home_team}</div>
+        <div style="font-size:11px;color:var(--text3);line-height:1.7;margin-bottom:10px">
+          Without zones the sync uses slower auto-detection. Define zones once per arena — every home game reuses them.
+        </div>
+        <a href="/overlay/${d.game_id}" target="_blank" class="btn"
+           style="text-decoration:none;font-size:11px;border-color:var(--yellow);color:var(--yellow)">
+          ⬛ Open Overlay Lab → draw TIME zone
+        </a>
+      </div>`;
+
+  // ── Phase dots ──────────────────────────────────────────────────────────────
+  function phDot(n, done, active) {
+    return `<div class="ph-dot ${done?'done':active?'run':''}"
+      style="width:22px;height:22px;border-radius:50%;border:1px solid var(--border2);
+             background:${done?'var(--green)':active?'var(--yellow)':'var(--bg3)'};
+             display:flex;align-items:center;justify-content:center;
+             font-size:10px;font-weight:700;color:${done?'#000':active?'#000':'var(--text3)'};
+             flex-shrink:0;${active?'animation:pu 1s infinite':''}">
+      ${done?'✓':active?'…':n}</div>`;
+  }
+  const ph1d = !!segSt?.phase1_done, ph2d = !!segSt?.phase2_done, ph3d = hasSegs;
+  const ph1r = running && phase.includes('phase1');
+  const ph2r = running && phase.includes('phase2');
+  const ph3r = running && phase.includes('phase3');
+
+  const qDesc = quarters.length
+    ? quarters.map(q=>`Q${q.q}@${Math.floor(q.vts_start/60)}:${String(Math.floor(q.vts_start%60)).padStart(2,'0')}`).join(' · ')
+    : 'Binary-search to pinpoint each quarter start (±5s)';
+  const segDesc = stats
+    ? `${stats.total_segments} segments · ${stats.total_stops} stops · ${stats.active_play_s}s active play`
+    : 'Parallel scan every 12s — ~250 frames total per game';
+
+  const phaseDots = `
+    <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:16px">
+      <div style="display:flex;gap:10px;align-items:flex-start">
+        ${phDot(1,ph1d,ph1r)}
+        <div><div style="font-size:12px;font-weight:500;color:var(--text)">Find game area</div>
+          <div style="font-size:11px;color:var(--text3);margin-top:2px">Probe ~10 timestamps to locate the game clock</div></div>
+      </div>
+      <div style="display:flex;gap:10px;align-items:flex-start">
+        ${phDot(2,ph2d,ph2r)}
+        <div><div style="font-size:12px;font-weight:500;color:var(--text)">Quarter starts</div>
+          <div style="font-size:11px;color:var(--text3);margin-top:2px">${qDesc}</div></div>
+      </div>
+      <div style="display:flex;gap:10px;align-items:flex-start">
+        ${phDot(3,ph3d,ph3r)}
+        <div><div style="font-size:12px;font-weight:500;color:var(--text)">Build segment map</div>
+          <div style="font-size:11px;color:var(--text3);margin-top:2px">${segDesc}</div></div>
+      </div>
+    </div>`;
+
+  // ── Progress bar ────────────────────────────────────────────────────────────
+  const pfCls = running ? (phase.includes('phase1')?'#42a5f5':phase.includes('phase2')?'#66bb6a':'#ffa726')
+                        : (hasSegs ? 'var(--green)' : 'var(--border2)');
+  const progBar = (running||hasSegs) ? `
+    <div style="height:4px;background:var(--border2);border-radius:2px;margin:10px 0;overflow:hidden">
+      <div style="height:100%;width:${pct}%;background:${pfCls};border-radius:2px;transition:width .4s"></div>
+    </div>` : '';
+
+  const msgTxt = running ? (segSt?.message||'Running…')
+               : (hasSegs ? `Complete — ${stats?.elapsed_s}s total scan time` : '');
+  const msgColor = running ? 'var(--yellow)' : (hasSegs ? 'var(--green)' : 'var(--text3)');
+  const msgDiv = msgTxt
+    ? `<div style="font-size:11px;color:${msgColor};min-height:16px;margin-bottom:10px">${msgTxt}</div>`
+    : `<div style="min-height:16px;margin-bottom:10px"></div>`;
+
+  // ── Buttons ─────────────────────────────────────────────────────────────────
+  const btnRun = !running
+    ? `<button class="btn primary" id="btn-seg-run" onclick="_startSegSync(false)">${hasSegs?'↻ Re-run':'▶ Run Sync'}</button>`
+    : `<button class="btn" disabled>⏳ Running…</button>`;
+  const btnView = (hasSegs && !running)
+    ? `<a href="/sync/${d.game_id}" target="_blank" class="btn" style="text-decoration:none;margin-left:6px">↗ Open Sync Viewer</a>`
+    : '';
+
+  // ── Stats grid ──────────────────────────────────────────────────────────────
+  const statsGrid = (hasSegs && stats) ? `
+    <div style="margin-top:20px;border-top:1px solid var(--border);padding-top:16px">
+      <div class="section-title">Segment Map</div>
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px">
+        <div class="stat-box"><div class="val" style="font-size:24px">${stats.total_segments}</div><div class="lbl">Play Segments</div></div>
+        <div class="stat-box"><div class="val" style="font-size:24px">${stats.total_stops}</div><div class="lbl">Stop Events</div></div>
+        <div class="stat-box"><div class="val" style="font-size:24px">${Math.round(stats.active_play_s/60)}m</div><div class="lbl">Active Play</div></div>
+        <div class="stat-box"><div class="val" style="font-size:24px">${stats.elapsed_s}s</div><div class="lbl">Scan Time</div></div>
+      </div>
+      <div style="font-size:11px;color:var(--text3);line-height:1.9">
+        ${quarters.map(q=>`Q${q.q} starts at <strong style="color:var(--text2)">${Math.floor(q.vts_start/60)}:${String(Math.floor(q.vts_start%60)).padStart(2,'0')}</strong>`).join('  ·  ')}<br>
+        ${stats.scan_frames} frames probed at ${segSt?.scan_step_s||12}s intervals using ${segSt?.workers||6} parallel workers
+      </div>
+    </div>` : '';
+
+  // ── PBP preview ─────────────────────────────────────────────────────────────
+  const pbpBtn = hasSegs
+    ? `<button class="btn" style="margin-top:10px;font-size:11px" onclick="_loadMappedPBP('${d.game_id}')">
+        Show PBP with video timestamps →</button>
+       <div id="seg-pbp-area" style="margin-top:12px"></div>`
+    : '';
+
+  pane.innerHTML = `
+    <div style="max-width:640px">
+      <div style="font-size:12px;color:var(--text3);line-height:1.7;margin-bottom:16px">
+        Maps every <strong style="color:var(--text)">play-by-play event</strong> to a precise video timestamp.<br>
+        Only active play is mapped — timeouts, fouls, out-of-bounds are excluded from the timeline
+        but their <em>resume moments</em> are saved for future analysis.
+      </div>
+      ${zoneCard}
+      ${phaseDots}
+      ${progBar}
+      ${msgDiv}
+      <div>${btnRun}${btnView}</div>
+      ${statsGrid}
+      ${pbpBtn}
+    </div>`;
+}
+
+function switchTabByName(name) {
+  const el = document.querySelector(`.tab[data-tab="${name}"]`);
+  if (el) switchTab(name, el);
+}
+
+async function _startSegSync(force) {
+  if (!curGameData) return;
+  const btn = document.getElementById('btn-seg-run');
+  if (btn) btn.disabled = true;
+  try {
+    const r = await fetch(`/api/sync/${curGameData.game_id}/run_segments`, {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({force})
+    });
+    const body = await r.json();
+    if (!r.ok) { alert(body.error || 'Failed to start'); if (btn) btn.disabled = false; return; }
+    _startSegPoll(curGameData);
+  } catch(e) { alert(e.message); if (btn) btn.disabled = false; }
+}
+
+function _startSegPoll(d) {
+  if (_segPollTmr) clearInterval(_segPollTmr);
+  _segPollTmr = setInterval(async () => {
+    try {
+      const sr = await fetch(`/api/sync/${d.game_id}/segments_status`);
+      if (!sr.ok) return;
+      const segSt = await sr.json();
+      const slug = _slugify(d.home_team || '');
+      let zonesOk = false;
+      try {
+        const zr = await fetch(`/api/scoreboard_zones/${slug}`);
+        if (zr.ok) { const zd = await zr.json(); zonesOk = !!(zd.zones?.time); }
+      } catch(e) {}
+      _renderSyncPane(d, zonesOk, segSt);
+      if (!segSt.running) {
+        clearInterval(_segPollTmr);
+        _segPollTmr = null;
+      }
+    } catch(e) {}
+  }, 1500);
+}
+
+async function _loadMappedPBP(gameId) {
+  const area = document.getElementById('seg-pbp-area');
+  if (!area) return;
+  area.innerHTML = `<div class="empty-msg"><div class="spinner"></div></div>`;
+  try {
+    const r = await fetch(`/api/sync/${gameId}/pbp_mapped`);
+    if (!r.ok) { area.innerHTML = `<div class="empty-msg" style="color:var(--red)">Failed to load</div>`; return; }
+    const data = await r.json();
+    const events = (data.events || []).filter(e => e.video_ts_s != null);
+    if (!events.length) {
+      area.innerHTML = `<div class="empty-msg">No events mapped yet — run sync first</div>`; return;
+    }
+    const fmtTs = s => `${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
+    let html = `<div style="font-size:11px;color:var(--text3);margin-bottom:8px">
+      ${data.mapped_count}/${data.total_events} events mapped to video timestamps</div>
+      <div style="background:var(--bg2);border:1px solid var(--border);border-radius:4px;overflow:hidden;max-height:360px;overflow-y:auto">
+      <table class="pbp-table" style="font-size:11px">
+        <thead><tr><th>Q</th><th>Clock</th><th>Video TS</th><th>Home</th><th>Score</th><th>Away</th></tr></thead>
+        <tbody>`;
+    let lastQ = 0;
+    events.slice(0, 80).forEach(e => {
+      if (e.quarter !== lastQ) {
+        html += `<tr><td colspan="6" style="background:var(--bg3);padding:4px 12px;
+          font-size:10px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.5px">
+          Quarter ${e.quarter}</td></tr>`;
+        lastQ = e.quarter;
+      }
+      const isH = e.team === 'home';
+      const act = (e.action || e.type || '');
+      html += `<tr>
+        <td style="color:var(--text3)">${e.quarter}</td>
+        <td class="pbp-clock">${e.game_clock||'—'}</td>
+        <td style="color:var(--blue);font-family:monospace">${fmtTs(e.video_ts_s)}</td>
+        <td class="pbp-home">${isH ? act : ''}</td>
+        <td class="pbp-score">${e.score_home!=null?`${e.score_home}:${e.score_away}`:''}</td>
+        <td class="pbp-away">${!isH ? act : ''}</td>
+      </tr>`;
+    });
+    if (events.length > 80) html += `<tr><td colspan="6" class="empty-msg">(${events.length-80} more…)</td></tr>`;
+    html += `</tbody></table></div>`;
+    area.innerHTML = html;
+  } catch(e) { area.innerHTML = `<div class="empty-msg" style="color:var(--red)">${e.message}</div>`; }
 }
 
 function renderStats(d) {

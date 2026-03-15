@@ -1,0 +1,57 @@
+Design System: Premium Scientific Tactile (PST)
+
+This document defines the "Scientific Tactile" (PST) aesthetic—a hybrid of premium architectural depth and engineering precision. It avoids the fluff of consumer software while maintaining the high-end feel of a physical laboratory instrument. The look is defined by stacked physical layers, high-density data layouts, and "machined" geometric precision.
+
+Spatial Depth & Precision Assembly (The Modular Layer)
+
+The UI should feel like a physical, modular console where components are precisely fitted.
+
+Sharp, Calibrated Shadows: Use tight, intentional shadows to create the look of thick cardstock or machined plates. Avoid soft, "cloudy" shadows; the lift should feel like exactly 1.5mm from the base.
+
+CSS Baseline: box-shadow: 1px 3px 6px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.08);
+
+Precise Overlaps: While elements may break containers to create depth, they must snap to a strict mathematical grid. It should look like a "schematic" come to life.
+
+Technical Cutouts: Footers or secondary sidebars should use subtle inner shadows to appear "recessed" into the white chassis, mimicking a port or a physical data-well.
+
+Typography: Functional Hierarchy & Technical Monospace
+
+The typography must serve the expert user. It is professional, legible, and optimized for both high-level summaries and granular data.
+
+Mixed Type Pairing: Use a premium sans-serif (Inter, Roboto, or SF Pro) for primary UI labels and headers. Integrate a clean Monospace font for all numeric data, timestamps, and coordinates to ensure vertical alignment and a "scientific log" feel.
+
+Data-Dense Hierarchy: Avoid "Brutalist" large headers. Use font weight (Semi-bold) and subtle color shifts (dark gray vs. light gray) to guide the eye rather than massive size differences.
+
+High-Readability Body: Use a neutral, dark charcoal gray for body text to maintain a professional, "whitepaper" contrast against the stark background.
+
+Color Strategy: The Cleanroom Palette
+
+A restrained, high-contrast palette ensures that active data and system statuses are the only "loud" elements on the page.
+
+The Sterile Canvas: The primary background is Pure White (#FFFFFF). This mimics the clean, controlled environment of a laboratory.
+
+Structural Grays: Borders, dividers, and inactive states use a spectrum of cool, technical grays. This defines the "chassis" of the app without adding visual weight.
+
+Functional Accents: Color is a signal, not a decoration. Reserve specific accent colors for status indicators (e.g., active sensors, "system-go" buttons, or data-point peaks). Because the UI is grayscale, a single accent will command absolute focus.
+
+Tactile Interactions (Mechanical Feedback)
+
+Because the UI mimics a physical machine, it should provide "haptic" visual feedback that feels instantaneous.
+
+Snap Elevation: On hover, cards or buttons should elevate slightly (translate Y-axis -2px). The transition should be swift (150ms–200ms), mimicking the rapid actuation of a high-quality mechanical switch.
+
+Die-Cut Border Separation: Use thick, pure white borders (2px–4px) on data-visualizations or images to separate them from gray background sections, simulating a "mounted" physical display or a die-cut photograph.
+
+Machined Geometry (Continuous Precision Squircles)
+
+The balance to the rigid scientific data is the "machined" softness of the container shapes.
+
+The Precision Squircle: All cards, buttons, and inputs must use deeply rounded, continuous corners. This prevents the UI from looking like a crude "box-filled" spreadsheet and instead makes it feel like a polished, manufactured piece of technology.
+
+Ergonomic Feel: These smooth curves mimic the edges of high-end handheld instruments or medical devices, providing a premium, tactile quality that softens the density of technical information.
+
+Technical Implementation
+
+Relative Units (rem/em): All spacing, typography, and component dimensions must use relative units to preserve the "mechanical fit" across different resolutions.
+
+Root-Level Scaling: By adjusting the base font-size on the <html> tag, the entire interface—including its shadows and border ratios—should scale proportionally, ensuring the "cutout" effect remains mathematically perfect on any display.
